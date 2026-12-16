@@ -7,6 +7,7 @@ WebSocket 接收处理模块
 
 import json
 import time
+from collections import deque
 from base64 import b64decode
 
 import websockets
@@ -116,7 +117,11 @@ async def message_handler(websocket, message: dict, cache: AudioCache) -> None:
                 )
 
         else:  # is_final
-            # 打印状态消息
+            expected = message.get('audio_bytes')
+            if expected is not None and expected != cache.byte_count:
+                raise ValueError(
+                    f"录音 {task_id} 长度不一致，预期 {expected} 字节，收到 {cache.byte_count} 字节"
+                )
             if source == 'mic':
                 status_mic.stop()
             elif source == 'file':
@@ -165,16 +170,27 @@ async def ws_recv(websocket) -> None:
     console.print(f'接客了：{websocket}\n', style='yellow')
     logger.info(f"新客户端连接: {websocket}, ID: {socket_id}")
 
-    # 创建音频缓冲区
-    cache = AudioCache()
+    # 同一连接内按任务隔离，限制未完成任务数量，忽略旧版客户端迟到的帧。
+    caches = {}
+    completed = deque(maxlen=64)
 
     # 接收并处理消息
     try:
         async for message in websocket:
             # 解析 JSON 消息
             message = json.loads(message)
-            # 处理音频数据
-            await message_handler(websocket, message, cache)
+            task_id = message['task_id']
+            if task_id in completed:
+                logger.warning(f"丢弃已结束任务的迟到音频：{task_id}")
+                continue
+            if task_id not in caches:
+                if len(caches) >= 8:
+                    raise ValueError("同一连接未完成的录音过多")
+                caches[task_id] = AudioCache()
+            await message_handler(websocket, message, caches[task_id])
+            if message['is_final']:
+                del caches[task_id]
+                completed.append(task_id)
 
         console.print("ConnectionClosed...")
         logger.info(f"客户端正常关闭连接: {socket_id}")

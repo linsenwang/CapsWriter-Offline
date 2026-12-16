@@ -12,6 +12,7 @@ LLM 输出清理
 from __future__ import annotations
 
 import re
+from difflib import SequenceMatcher
 
 # 只匹配明显的元话语，避免误删正常文本
 _META_PATTERNS = (
@@ -88,3 +89,29 @@ def clean_llm_output(text: str) -> str:
         return sanitize_for_typing(text)
 
     return sanitize_for_typing(' '.join(kept))
+
+
+def is_close_transcript(source: str, candidate: str) -> bool:
+    """忽略标点、空格和大小写，允许少量纠错，拒绝改写或追加回答。"""
+    original, edited = (
+        ''.join(c for c in text.casefold() if c.isalnum())
+        for text in (source, candidate)
+    )
+    if original == edited:
+        return bool(original) or source == candidate
+    if not edited or len(original) < 4:
+        return False
+
+    # 分别限制新增和删除，允许去口吃。长句也不能在末尾附上一段回答。
+    if len(edited) > len(original) * 1.15 or len(edited) < len(original) * 0.7:
+        return False
+    blocks = SequenceMatcher(None, original, edited, autojunk=False).get_matching_blocks()
+    matched = sum(block.size for block in blocks)
+    if matched < len(original) * 0.7 or matched < len(edited) * 0.8:
+        return False
+    end = 0
+    for block in blocks:
+        if block.b - end > 8:
+            return False
+        end = block.b + block.size
+    return True

@@ -38,6 +38,7 @@ class RoleConfig:
     enable_rectify: bool = False                  # 是否读取潜在纠错记录
     enable_read_selection: bool = False           # 是否读取鼠标所选文字（通过 Ctrl+C）
     selection_max_length: int = 1000              # 选中文字最大长度
+    dictation_only: bool = False                 # 仅校对口述原文，拦截明显偏离原文的输出
     enable_screenshot: bool = False                # 是否附带当前聚焦窗口截图（需模型支持视觉输入）
     screenshot_max_edge: int = 1024               # 截图长边最大像素（0 表示不缩小）
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import socket
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional, Dict, Any
@@ -56,6 +57,9 @@ class ClientState:
     loop: Optional[asyncio.AbstractEventLoop] = None
     queue_in: Optional[asyncio.Queue] = None
     queue_out: Optional[asyncio.Queue] = None
+    # 所有录音共用一个发送队列，避免下一条录音越过上一条的结束帧
+    audio_pending: deque = field(default_factory=deque)
+    audio_sender: Optional[asyncio.Task] = None
     websocket: Optional['WebSocketClientProtocol'] = None
     stream: Optional['sd.InputStream'] = None
 

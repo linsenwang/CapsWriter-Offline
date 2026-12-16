@@ -16,7 +16,7 @@ from util.tools.asyncio_to_thread import to_thread
 from util.client.output.text_output import TextOutput, SWITCH_SETTLE_DELAY
 from util.client.clipboard import paste_text
 from util.llm.llm_stop_monitor import reset, should_stop
-from util.llm.llm_text_cleaner import clean_llm_output
+from util.llm.llm_text_cleaner import clean_llm_output, is_close_transcript
 from . import logger
 
 
@@ -91,6 +91,15 @@ async def handle_typing_mode(text: str, paste: bool = None, matched_hotwords=Non
         return (result_text, 0, 0.0)
 
 
+def _prepare_output(role_config, content: str, raw_text: str) -> str:
+    """打字和粘贴共用同一套口述校验，回退时保留原始识别内容。"""
+    cleaned = clean_llm_output(raw_text)
+    if role_config.dictation_only and not is_close_transcript(content, cleaned):
+        logger.warning("校对结果偏离口述内容，已使用识别原文")
+        return TextOutput.strip_punc(content)
+    return TextOutput.strip_punc(cleaned) or TextOutput.strip_punc(content)
+
+
 async def _process_paste(handler, role_config, content, matched_hotwords) -> tuple:
     """处理粘贴模式：获取全文后一次性粘贴"""
     polished_text, token_count, gen_time = await to_thread(
@@ -100,9 +109,7 @@ async def _process_paste(handler, role_config, content, matched_hotwords) -> tup
         logger.info("LLM 输出已被中断，跳过粘贴")
         return ("", 0, 0.0)
 
-    final_text = TextOutput.strip_punc(clean_llm_output(polished_text or content))
-    if not final_text:
-        final_text = TextOutput.strip_punc(content)
+    final_text = _prepare_output(role_config, content, polished_text or content)
     await paste_text(final_text, restore_clipboard=Config.restore_clip)
     return (final_text, token_count, gen_time)
 
@@ -151,9 +158,7 @@ async def _streaming_inner(handler, role_config, content, matched_hotwords) -> t
         return ("", 0, 0.0)
 
     raw_text = polished_text or ''.join(chunks) or content
-    final_text = TextOutput.strip_punc(clean_llm_output(raw_text))
-    if not final_text:
-        final_text = TextOutput.strip_punc(content)
+    final_text = _prepare_output(role_config, content, raw_text)
 
     logger.debug(f"output_text: type '{final_text}'")
     _type_text(final_text)
