@@ -15,6 +15,7 @@ import websockets
 from util.server.server_cosmic import console, Cosmic
 from util.server.server_classes import Task
 from util.constants import AudioFormat
+from util.common.opus import PROTOCOL, OpusDecoder
 from util.tools.my_status import Status
 from . import logger
 
@@ -31,6 +32,7 @@ class AudioCache:
     用于缓存接收到的音频数据，直到达到分段阈值后提交处理。
     """
     def __init__(self):
+        self.decoder = None
         self.chunks: bytes = b''    # 音频数据缓冲
         self.offset: float = 0.0    # 当前偏移时间（秒）
         self.byte_count: int = 0    # 累计接收字节数
@@ -47,6 +49,7 @@ class AudioCache:
     
     def reset(self) -> None:
         """重置缓冲区"""
+        self.decoder = None
         self.chunks = b''
         self.offset = 0.0
         self.byte_count = 0
@@ -76,8 +79,13 @@ async def message_handler(websocket, message: dict, cache: AudioCache) -> None:
     seg_threshold = seg_duration + seg_overlap * 2
 
     try:
-        # base64 解码音频数据（float32, 16kHz, mono）
-        data = b64decode(message['data'])
+        # 文件转录仍用原始音频。解压后再计数、切片，保持识别器输入格式不变。
+        data = b64decode(message['data'], validate=True)
+        if source == 'mic' and getattr(websocket, 'subprotocol', None) == PROTOCOL:
+            if cache.decoder is None:
+                cache.decoder = OpusDecoder()
+            remaining = message['audio_bytes'] - cache.byte_count if is_final else None
+            data = cache.decoder.decode(data, is_final, remaining)
         cache.chunks += data
         cache.byte_count += len(data)
 

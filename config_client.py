@@ -76,6 +76,7 @@ class ClientConfig:
         # 'Wireless Mic Rx': 15.0,
     }
 
+    mic_opus = True             # 两端支持 PyAV 时用 Opus 压缩麦克风传输，本地录音保持原样
     mic_seg_duration = 60       # 麦克风听写时分段长度：60秒
     mic_seg_overlap = 4         # 麦克风听写时分段重叠：4秒
 

@@ -16,6 +16,7 @@ import websockets
 from websockets.exceptions import ConnectionClosedError, ConnectionClosedOK
 
 from config_client import ClientConfig as Config
+from util.common.opus import protocols
 from . import logger
 
 if TYPE_CHECKING:
@@ -83,7 +84,7 @@ class WebSocketManager:
                 
                 self.state.websocket = await websockets.connect(
                     url,
-                    subprotocols=["binary"],
+                    subprotocols=protocols(encode=True) if getattr(Config, 'mic_opus', True) else ['binary'],
                     max_size=None,
                     open_timeout=open_timeout,
                     ping_interval=ping_interval if ping_interval > 0 else None,
@@ -91,7 +92,7 @@ class WebSocketManager:
                     close_timeout=5,
                 )
                 
-                logger.info(f"WebSocket 连接成功: {url}")
+                logger.info(f"WebSocket 连接成功: {url}，协商协议 {self.state.websocket.subprotocol}")
                 return True
                 
             except ConnectionRefusedError:

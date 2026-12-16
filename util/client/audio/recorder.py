@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Optional
 import numpy as np
 
 from config_client import ClientConfig as Config
+from util.common.opus import PROTOCOL, OpusEncoder
 from util.client.state import console
 from util.client.audio.file_manager import AudioFileManager
 from util.client.audio.processing import apply_audio_gain, create_agc
@@ -56,6 +57,8 @@ class AudioRecorder:
         self._socket = None
         self._failed = False
         self._audio_bytes = 0
+        self._encoder = None
+        self._payload_bytes = 0
 
     def _resolve_gain(self) -> float:
         """
@@ -116,12 +119,47 @@ class AudioRecorder:
             gain=gain,
         )
     
-    def _enqueue(self, message: dict) -> None:
-        """按采集顺序排队，网络积压时仍继续保存本地录音。"""
-        if message['is_final']:
-            message['audio_bytes'] = self._audio_bytes
-        if self._failed and not message['is_final']:
+    def _enqueue(self, audio: bytes, timestamp: float, final: bool = False) -> None:
+        """同一录音沿用协商好的格式，所有音频和结束帧按顺序排队。"""
+        if self._failed and not final:
             return
+        self._audio_bytes += len(audio)
+        if not self._failed:
+            try:
+                if self._socket is None:
+                    self._socket = self.state.websocket
+                    if self._socket is None:
+                        raise ConnectionError("识别连接未就绪")
+                    if self._socket.subprotocol == PROTOCOL:
+                        self._encoder = OpusEncoder()
+                if self._encoder:
+                    audio = self._encoder.encode(audio, final)
+                    if not audio and not final:
+                        return
+            except Exception as exc:
+                # 不允许中途切换编码或中断本地录音，下一条从新连接重新协商。
+                self._failed = True
+                logger.error(f"录音 {self.task_id} 准备发送失败：{exc!r}")
+                if self._socket is not None:
+                    asyncio.create_task(self._socket.close())
+        self._payload_bytes += len(audio)
+        message = {
+            'task_id': self.task_id,
+            'seg_duration': Config.mic_seg_duration,
+            'seg_overlap': Config.mic_seg_overlap,
+            'is_final': final,
+            'time_start': self._start_time,
+            'time_frame': timestamp,
+            'source': 'mic',
+            'data': base64.b64encode(audio).decode('ascii'),
+            'context': Config.context,
+        }
+        if final:
+            message['audio_bytes'] = self._audio_bytes
+            logger.info(
+                f"麦克风传输 {self.task_id[:8]}，格式 {'Opus' if self._encoder else 'float32'}，"
+                f"音频 {self._audio_bytes} 字节，编码后 {self._payload_bytes} 字节"
+            )
         state = self.state
         state.audio_pending.append((self, message))
         if state.audio_sender is None or state.audio_sender.done():
@@ -137,8 +175,6 @@ class AudioRecorder:
     async def _send_message(self, message: dict) -> None:
         """同一录音绑定同一连接，发送失败后不再提交残缺录音。"""
         if not self._failed:
-            if self._socket is None:
-                self._socket = self.state.websocket
             try:
                 if self._socket is None or self._socket is not self.state.websocket:
                     raise ConnectionError("识别连接未就绪或已更换")
@@ -222,20 +258,8 @@ class AudioRecorder:
                     
                     # 发送音频数据用于识别
                     audio = np.mean(data[::3], axis=1).tobytes()
-                    self._audio_bytes += len(audio)
-                    message = {
-                        'task_id': self.task_id,
-                        'seg_duration': Config.mic_seg_duration,
-                        'seg_overlap': Config.mic_seg_overlap,
-                        'is_final': False,
-                        'time_start': self._start_time,
-                        'time_frame': task['time'],
-                        'source': 'mic',
-                        'data': base64.b64encode(audio).decode('utf-8'),
-                        'context': Config.context,
-                    }
-                    self._enqueue(message)
-                    
+                    self._enqueue(audio, task['time'])
+
                 elif task['type'] == 'finish':
                     # 如果有缓存的数据未发送，先发送缓存
                     if self._cache:
@@ -255,19 +279,7 @@ class AudioRecorder:
                             self._file_manager.write(data)
 
                         audio = np.mean(data[::3], axis=1).tobytes()
-                        self._audio_bytes += len(audio)
-                        message = {
-                            'task_id': self.task_id,
-                            'seg_duration': Config.mic_seg_duration,
-                            'seg_overlap': Config.mic_seg_overlap,
-                            'is_final': False,
-                            'time_start': self._start_time,
-                            'time_frame': task['time'],
-                            'source': 'mic',
-                            'data': base64.b64encode(audio).decode('utf-8'),
-                            'context': Config.context,
-                        }
-                        self._enqueue(message)
+                        self._enqueue(audio, task['time'])
 
                     # 完成写入本地文件
                     if Config.save_audio and self._file_manager:
@@ -283,19 +295,7 @@ class AudioRecorder:
                             f"({self._agc.gain:.2f}x)"
                         )
                     
-                    # 告诉服务端音频片段结束了
-                    message = {
-                        'task_id': self.task_id,
-                        'seg_duration': Config.mic_seg_duration,
-                        'seg_overlap': Config.mic_seg_overlap,
-                        'is_final': True,
-                        'time_start': self._start_time,
-                        'time_frame': task['time'],
-                        'source': 'mic',
-                        'data': '',
-                        'context': Config.context,
-                    }
-                    self._enqueue(message)
+                    self._enqueue(b'', task['time'], final=True)
                     break
                     
         except Exception as e:

@@ -102,6 +102,16 @@ LLM 角色既可以使用 Ollama 运行的本地模型，又可以用 API 访问
 6.  **授予权限**：如果快捷键无响应，前往 系统设置 > 隐私与安全性 > 辅助功能，将终端应用添加到列表并开启。
 
 
+### 远程麦克风传输（可选）
+
+在客户端和服务端各自的 Python 环境中安装带有 libopus 支持的 PyAV（`python -m pip install av`），
+重启两端。客户端的 `config_client.py` 默认开启 `mic_opus`。
+连接日志中出现 `capswriter.opus.v1` 表示麦克风音频以 32 kbps 传输。
+任一端不支持时自动使用原有的 `binary` 协议。
+
+Opus 是有损压缩，每约 200 毫秒发送一批音频，停录时立即发送余量。
+本地保存的录音和文件转录保留原有格式。需要无损传输时，将 `mic_opus` 改为 `False` 并重启客户端。
+
 ## 🎤 模型说明
 
 你可以在 `config_server.py` 的 `model_type` 中切换：

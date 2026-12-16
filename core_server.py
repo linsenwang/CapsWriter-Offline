@@ -1,4 +1,6 @@
+# coding: utf-8
 import os
+from util.common.opus import protocols
 from platform import system
 import asyncio
 import websockets
@@ -51,7 +53,7 @@ async def run_websocket_server():
     async with websockets.serve(ws_recv,
                                 Config.addr,
                                 Config.port,
-                                subprotocols=["binary"],
+                                subprotocols=protocols(encode=False),
                                 max_size=None):
         
         send_task = asyncio.create_task(ws_send())

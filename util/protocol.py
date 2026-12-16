@@ -19,7 +19,7 @@ class AudioMessage:
     Attributes:
         task_id: 任务唯一标识
         source: 音频来源 ('mic' 麦克风 或 'file' 文件)
-        data: Base64 编码的音频数据 (float32, 16kHz, mono)
+        data: Base64 编码的音频。麦克风按协商协议使用 Opus 或单声道 16 kHz float32，文件使用后者
         is_final: 是否为当前任务的最后一个数据包
         time_start: 录音/音频开始时间戳
         seg_duration: 分段时长（秒）
