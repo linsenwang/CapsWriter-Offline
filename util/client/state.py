@@ -67,6 +67,7 @@ class ClientState:
     shortcut_handler: Any = None
     stream_manager: Any = None
     processor: Any = None
+    hotword_manager: Any = None
     mouse_handler: Any = None
     udp_controller: Any = None
 

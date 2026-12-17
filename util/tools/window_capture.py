@@ -2,7 +2,7 @@
 """
 当前聚焦窗口截图
 
-优先读取 Hammerspoon 在录音结束时写入的截图（时机和屏幕录制权限最可靠），
+优先读取 Hammerspoon 在录音开始时写入的截图（时机和屏幕录制权限最可靠），
 没有可用截图时回退到 Python 直接抓取前台窗口（仅 macOS）。
 
 截图只保留在内存中返回 base64，Hammerspoon 的临时文件读取后即删除。
@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 from typing import Dict, Optional
 
+from config_client import ClientConfig as Config
 from util import get_logger
 
 logger = get_logger('client')
@@ -59,8 +60,8 @@ def _capture_focused_window(
 
     Returns:
         成功时返回字典：
-            image_b64: PNG 的 base64（不含 data URI 前缀）
-            mime: 图片 MIME 类型
+            image_b64: 截图的 base64（不含 data URI 前缀）
+            mime: 编码后的图片格式
             app: 窗口所属应用名
             title: 窗口标题
             source: 'hammerspoon' 或 'live'
@@ -181,17 +182,17 @@ def _read_handoff(max_edge: int) -> Optional[Dict[str, object]]:
         _remove_handoff()
         return None
 
-    image_b64, width, height = result
+    image_b64, width, height, mime = result
     app = str(meta.get('app') or '')
     title = str(meta.get('title') or '')
     logger.info(
-        f"已读取 Hammerspoon 截图: {app} - {title} "
+        "已读取 Hammerspoon 截图 "
         f"({width}x{height}, {len(image_b64) // 1024}KB base64)"
     )
     _remove_handoff()
     return {
         'image_b64': image_b64,
-        'mime': 'image/png',
+        'mime': mime,
         'app': app,
         'title': title,
         'source': 'hammerspoon',
@@ -280,14 +281,14 @@ def _capture_live(max_edge: int) -> Optional[Dict[str, object]]:
             )
             return None
 
-        image_b64, width, height = result
+        image_b64, width, height, mime = result
         logger.info(
-            f"已抓取聚焦窗口截图: {app_name} - {title} "
+            "已抓取聚焦窗口截图 "
             f"({width}x{height}, {len(image_b64) // 1024}KB base64)"
         )
         return {
             'image_b64': image_b64,
-            'mime': 'image/png',
+            'mime': mime,
             'app': app_name,
             'title': title,
             'source': 'live',
@@ -305,7 +306,7 @@ def _capture_live(max_edge: int) -> Optional[Dict[str, object]]:
 # ======================================================================
 
 def _encode_image(path: Path, max_edge: int) -> Optional[tuple]:
-    """读取 PNG，检查是否全黑/空白，按长边缩小后返回 (base64, width, height)。"""
+    """读取 PNG，检查是否全黑/空白，按长边缩小后返回 (base64, width, height, mime)。"""
     try:
         from PIL import Image
     except ImportError:
@@ -333,12 +334,19 @@ def _encode_image(path: Path, max_edge: int) -> Optional[tuple]:
                 width, height = image.size
 
             buffer = io.BytesIO()
-            # 不用 optimize=True：实测只省几 KB，却多花约 50ms CPU
-            image.save(buffer, format='PNG')
+            quality = getattr(Config, 'screenshot_jpeg_quality', 0)
+            if 1 <= quality <= 100:
+                # 保留完整色度分辨率，避免小字号彩色代码边缘模糊。
+                image.save(buffer, format='JPEG', quality=quality, subsampling=0)
+                mime = 'image/jpeg'
+            else:
+                image.save(buffer, format='PNG')
+                mime = 'image/png'
             return (
-                base64.b64encode(buffer.getvalue()).decode('ascii'),
+                base64.b64encode(buffer.getbuffer()).decode('ascii'),
                 width,
                 height,
+                mime,
             )
 
     except Exception as e:

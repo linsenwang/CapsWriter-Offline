@@ -13,8 +13,6 @@ from config_server import ServerConfig as Config, __version__
 from . import logger
 from util.common.lifecycle import lifecycle
 from util.server.state import get_state
-from util.ui.tray import stop_tray
-from util.server.ollama_lifecycle import ollama_lifecycle
 
 console = Console(highlight=False)
 
@@ -62,10 +60,14 @@ def cleanup_server_resources():
         logger.info("识别进程已退出")
 
     # 3. 卸载 Ollama 模型，释放 GPU 内存
-    ollama_lifecycle.unload()
+    if Config.ollama_model:
+        from util.server.ollama_lifecycle import ollama_lifecycle
+        ollama_lifecycle.unload()
 
     # 4. 停止托盘图标
-    stop_tray()
+    if Config.enable_tray:
+        from util.ui.tray import stop_tray
+        stop_tray()
 
     logger.info("服务端资源清理完成")
     console.print('[green4]再见！')

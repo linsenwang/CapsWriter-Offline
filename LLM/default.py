@@ -19,8 +19,8 @@ model = 'qwen3.5:9b'                  # 模型名称
 max_context_length = 4096               # 最大上下文长度（token 数）
 
 # ==================== 功能配置 ====================
-enable_hotwords = True                  # 是否启用热词
-enable_rectify = True                   # 是否读取潜在纠错记录
+enable_hotwords = False                  # 是否启用热词
+enable_rectify = False                   # 是否读取潜在纠错记录
 enable_thinking = False                 # 是否启用思考（仅 Ollama）
 enable_history = False                  # 是否保留对话历史
 enable_read_selection = False           # 是否启用获取选中文字（通过 Ctrl+C）

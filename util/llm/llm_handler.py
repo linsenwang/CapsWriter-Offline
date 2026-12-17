@@ -1,3 +1,4 @@
+# coding: utf-8
 """
 LLM 处理器 - 协调器
 
@@ -21,7 +22,6 @@ from util.llm.llm_processor import LLMProcessor
 from util.llm.llm_get_selection import get_selected_text, record_selection_usage
 from util.llm.llm_process_text import LLMResult
 from . import logger
-from util.hotword import get_hotword_manager
 
 
 # ======================================================================
@@ -32,9 +32,6 @@ class LLMHandler:
 
     def __init__(self, hotwords_file: str = 'hot.txt'):
         logger.info("初始化 LLM 处理器")
-
-        # 获取热词管理器单例
-        self.hotword_manager = get_hotword_manager()
 
         # 角色管理
         self.role_loader = RoleLoader()
@@ -266,7 +263,7 @@ def init_llm_system():
     from config_client import ClientConfig as Config
     if Config.llm_enabled:
         try:
-            get_handler()
+            return get_handler()
         except Exception as e:
             from util.client.state import console
             console.print(f'[red]LLM 系统初始化失败: {e}[/]')

@@ -21,12 +21,11 @@ from platform import system
 from typing import List
 
 import colorama
-import typer
 
 from config_client import ClientConfig as Config, __version__
 from util.logger import setup_logger
 from util.common.lifecycle import lifecycle
-from util.client.cleanup import cleanup_client_resources, request_exit_from_tray
+from util.client.cleanup import cleanup_client_resources
 
 # 防止 HTTP 代理干扰 WebSocket 局域网连接
 # 某些代理工具（Clash/V2Ray 等）会拦截所有 TCP 流量，导致 websockets.connect() 超时
@@ -48,12 +47,6 @@ colorama.init()
 # 初始化日志系统
 logger = setup_logger('client', level=Config.log_level)
 
-# 全局变量，用于跟踪资源状态
-# _state is now managed by get_state() and its attributes
-# _shortcut_handler and _stream_manager are now attributes of _state
-# _processor is now an attribute of _state
-_main_task = None  # 主任务引用
-
 
 def _check_macos_permissions() -> None:
     """检查 MacOS 权限设置"""
@@ -70,15 +63,9 @@ async def main_mic() -> None:
 
     启动实时语音识别，监听快捷键开始/结束录音。
     """
-    global _main_task
-    
     # 初始化生命周期
     lifecycle.initialize(logger=logger, exit_on_signal=True)
 
-    # 保存当前任务的引用
-    _main_task = asyncio.current_task()
-
-    from util.client.state import console
     from util.client.output import ResultProcessor
     from util.client.startup import setup_client_components
 
@@ -88,75 +75,32 @@ async def main_mic() -> None:
     logger.info(f"日志级别: {Config.log_level}")
 
     # 初始化所有组件
-    _state = setup_client_components(BASE_DIR)
+    state = setup_client_components(BASE_DIR)
 
-    # 接收结果
-    _retry_count = 0
-    _retry_delay = 2.0  # 初始重试延迟，给 SSH 隧道等不稳定网络恢复留出时间
-    _max_retry_delay = 30.0
-
+    processor = ResultProcessor(state)
+    state.processor = processor
+    wait_shutdown = asyncio.create_task(lifecycle.wait_for_shutdown())
     try:
-        processor = ResultProcessor(_state)
-        _state.processor = processor # 注入状态以便清理
-
-        # 主循环：只要没收到退出信号，就一直运行
         while not lifecycle.is_shutting_down:
-            # 创建处理任务
+            # 连接管理器内部负责重试，断线后持续等待远端恢复。
             process_task = asyncio.create_task(processor.process_loop())
-            # 创建等待退出任务
-            wait_shutdown = asyncio.create_task(lifecycle.wait_for_shutdown())
-
-            done, pending = await asyncio.wait(
-                [process_task, wait_shutdown],
-                return_when=asyncio.FIRST_COMPLETED
-            )
-
-            # 如果收到退出信号
-            if wait_shutdown in done:
-                logger.info("主循环检测到退出信号")
-                process_task.cancel() # 取消正在进行的处理
-                try:
-                    await process_task
-                except asyncio.CancelledError:
-                    pass
-                break
-            
-            # 如果处理任务结束（无论是正常还是异常），继续下一轮
-            # 但 ResultProcessor 应该是一个无限循环，除非出错
-            if process_task in done:
-                # 检查是否有关闭请求（可能是 processor 内部触发）
-                if lifecycle.is_shutting_down:
+            try:
+                await asyncio.wait(
+                    (process_task, wait_shutdown), return_when=asyncio.FIRST_COMPLETED
+                )
+                if wait_shutdown.done():
                     break
-                # 如果没有请求退出但任务结束了，可能是连接断开或异常
-                try:
-                    await process_task
-                    # process_loop 正常返回（如连接失败），需要延迟后重试
-                    _retry_count += 1
-                    logger.warning(f"处理循环异常结束，{_retry_delay:.1f}秒后第 {_retry_count} 次重试...")
-                    await asyncio.sleep(_retry_delay)
-                    _retry_delay = min(_retry_delay * 1.5, _max_retry_delay)
-                except asyncio.CancelledError:
-                    logger.info("处理循环被取消")
-                    break
-                except Exception as e:
-                    _retry_count += 1
-                    logger.error(f"处理循环异常: {e}，{_retry_delay:.1f}秒后第 {_retry_count} 次重试...")
-                    await asyncio.sleep(_retry_delay)
-                    _retry_delay = min(_retry_delay * 1.5, _max_retry_delay)
-            
-            # 如果 process_loop 成功运行了一段时间（接收到消息），重置重试计数
-            # 注意：这里我们无法直接知道是否成功运行，但 process_loop 正常返回意味着需要重连
-
-    except asyncio.CancelledError:
-        logger.info("主任务被取消，正在退出...")
-        raise
-    except Exception as e:
-        logger.error(f"接收结果时发生错误: {e}", exc_info=True)
-        raise
+                await process_task
+            except Exception:
+                logger.exception("接收循环异常，准备重连")
+            finally:
+                if not process_task.done():
+                    process_task.cancel()
+                    await asyncio.gather(process_task, return_exceptions=True)
+            await asyncio.wait((wait_shutdown,), timeout=Config.ws_retry_delay)
     finally:
-        # 这里的 finally 主要是为了 handle 协程内的局部资源
-        # 全局资源清理交给 lifecycle
-        pass
+        wait_shutdown.cancel()
+        await asyncio.gather(wait_shutdown, return_exceptions=True)
 
 
 async def main_file(files: List[Path]) -> None:
@@ -169,7 +113,7 @@ async def main_file(files: List[Path]) -> None:
     # 初始化生命周期
     lifecycle.initialize(logger=logger, exit_on_signal=True)
 
-    from util.client.state import get_state, console
+    from util.client.state import get_state
     from util.client.transcribe import FileTranscriber, SrtAdjuster
     from util.client.ui import TipsDisplay
     
@@ -210,7 +154,6 @@ async def main_file(files: List[Path]) -> None:
 
 def init_mic() -> None:
     """初始化并运行麦克风模式"""
-    from util.client.state import console
 
     # 注册清理函数
     lifecycle.register_on_shutdown(cleanup_client_resources)
@@ -236,7 +179,6 @@ def init_file(files: List[Path]) -> None:
     """
     初始化并运行文件转录模式
     """
-    from util.client.state import console
     
     lifecycle.register_on_shutdown(cleanup_client_resources)
 
@@ -258,6 +200,7 @@ if __name__ == "__main__":
     # 如果参数传入文件，那就转录文件
     # 如果没有多余参数，就从麦克风输入
     if sys.argv[1:]:
+        import typer
         typer.run(init_file)
     else:
         init_mic()

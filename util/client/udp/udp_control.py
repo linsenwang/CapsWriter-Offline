@@ -119,19 +119,13 @@ class UDPController:
         if command in ('CANCEL', 'STOP_LLM'):
             # 外部工具（Hammerspoon 等）可以单独打断当前 LLM 输出，
             # 不必等它自然结束。
-            from util.llm.llm_stop_monitor import request_stop
-            request_stop(f"UDP {command}")
+            if Config.llm_enabled:
+                from util.llm.llm_stop_monitor import request_stop
+                request_stop(f"UDP {command}")
             return
 
         if command == 'START':
-            # 如果麦克风因空闲被释放或设备发生变化，先重新打开音频流
-            if state.stream is None and state.stream_manager:
-                logger.info("UDP 控制：麦克风已释放，正在重新打开...")
-                stream = state.stream_manager.reopen()
-                if stream is None:
-                    logger.error("UDP 控制：重新打开麦克风失败")
-                    return
-
+            # ShortcutTask.launch 统一负责按需打开麦克风和切换设备。
             if not state.recording:
                 logger.info(f"UDP 控制：开始录音 (来自 {addr[0]}:{addr[1]})")
                 # 使用第一个可用的快捷键任务启动录音

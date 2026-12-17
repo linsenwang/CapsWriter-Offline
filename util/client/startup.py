@@ -1,14 +1,9 @@
-
-import os
-from pathlib import Path
+# coding: utf-8
 from platform import system
 from util.client.state import get_state
 from . import logger
 from config_client import ClientConfig as Config
 from util.client.cleanup import request_exit_from_tray
-from util.client.ui import TipsDisplay
-from util.hotword import get_hotword_manager
-from util.llm.llm_handler import init_llm_system
 from util.client.audio import AudioStreamManager
 from util.client.shortcut.shortcut_config import Shortcut
 from util.client.shortcut.shortcut_manager import ShortcutManager
@@ -94,43 +89,41 @@ def setup_client_components(base_dir):
     state = get_state()
     state.initialize()
 
-    # 1. 托盘（macOS 上 pystray 在子线程运行 NSApplication 会导致异常风暴，禁用）
+    # 托盘（macOS 上 pystray 在子线程运行 NSApplication 会导致异常风暴，禁用）
     if Config.enable_tray and system() != 'Darwin':
         _setup_tray(state, base_dir)
 
-    # 2. UI 提示
-    TipsDisplay.show_mic_tips()
+    if Config.shortcuts or not Config.udp_control:
+        from util.client.ui import TipsDisplay
+        TipsDisplay.show_mic_tips()
 
-    # 3. 热词
-    logger.info("正在加载热词...")
-    hotword_files = {
-        'hot': Path('hot_config.py'),
-        'rule': Path('hot_rule_config.py'),
-        'rectify': Path('hot_rectify_config.py'),
-    }
-    hotword_manager = get_hotword_manager(
-        hotword_files=hotword_files,
-        threshold=Config.hot_thresh,
-        similar_threshold=Config.hot_similar,
-        rectify_threshold=Config.hot_rectify
-    )
-    hotword_manager.load_all()
-    hotword_manager.start_file_watcher()
+    # 截图校对可独立使用，仅在实际需要热词或纠错历史时加载检索模块。
+    needs_context = False
+    if Config.llm_enabled:
+        from util.llm.llm_handler import init_llm_system
+        handler = init_llm_system()
+        if handler:
+            needs_context = any(
+                role.enable_hotwords or role.enable_rectify for role in handler.roles.values()
+            )
 
-    # 4. LLM
-    logger.info("正在初始化 LLM 系统...")
-    init_llm_system()
-    logger.info("LLM 系统初始化完成")
+    if Config.hot or Config.hot_rule or needs_context:
+        from util.hotword import get_hotword_manager
+        state.hotword_manager = get_hotword_manager(
+            threshold=Config.hot_thresh,
+            similar_threshold=Config.hot_similar,
+            rectify_threshold=Config.hot_rectify,
+        )
+        state.hotword_manager.load_all()
+        state.hotword_manager.start_file_watcher()
 
-    # 5. 音频流
-    logger.info("正在打开音频流...")
-    stream_manager = AudioStreamManager(state)
-    state.stream_manager = stream_manager
-    stream = stream_manager.open()
-    if stream is None:
-        logger.warning("初始音频流打开失败，客户端将在后台运行，使用时自动重试")
+    # 启用空闲释放时，由首次录音按需打开麦克风。
+    state.stream_manager = AudioStreamManager(state)
+    release_when_idle = Config.idle_exit_enabled and Config.idle_timeout > 0
+    if not release_when_idle and state.stream_manager.open() is None:
+        logger.warning("初始音频流打开失败，使用时自动重试")
 
-    # 6. 快捷键管理器（统一管理键盘和鼠标快捷键）
+    # 快捷键管理器（统一管理键盘和鼠标快捷键）
     # 从 Config.shortcuts 列表创建 Shortcut 对象
     shortcuts = [Shortcut(**sc) for sc in Config.shortcuts]
     logger.info(f"正在初始化快捷键管理器，共 {len(shortcuts)} 个快捷键")
@@ -142,7 +135,7 @@ def setup_client_components(base_dir):
     # 为了兼容性，同时保留旧的 shortcut_handler 引用
     state.shortcut_handler = shortcut_manager
 
-    # 7. UDP 控制（可选）
+    # UDP 控制（可选）
     if Config.udp_control:
         from util.client.udp.udp_control import UDPController
         logger.info(f"正在启用 UDP 控制，端口: {Config.udp_control_port}")
@@ -150,14 +143,14 @@ def setup_client_components(base_dir):
         state.udp_controller = udp_controller
         udp_controller.start()
 
-    # 8. 空闲监控（自动退出以节省内存）
-    if Config.idle_exit_enabled and Config.idle_timeout > 0:
+    # 空闲时释放麦克风
+    if release_when_idle:
         from util.client.idle_monitor import IdleMonitor
         idle_monitor = IdleMonitor(state)
         state.idle_monitor = idle_monitor
         idle_monitor.start()
 
-    # 9. 内存清理
+    # 内存清理
     if system() == 'Windows':
         empty_current_working_set()
 

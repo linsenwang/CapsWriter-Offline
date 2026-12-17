@@ -18,7 +18,6 @@ from util.server.server_classes import Task, Result
 from util.tools.chinese_itn import chinese_to_num
 from util.tools.format_tools import adjust_space
 from . import logger
-from rich import inspect
 
 # 导入拆分出去的模块
 from util.server.text_merge import (
@@ -26,7 +25,6 @@ from util.server.text_merge import (
     merge_tokens_by_sequence_matcher,
     process_tokens_safely,
     tokens_to_text,
-    remove_trailing_punctuation,
 )
 from util.server.error_handler import save_error_audio
 
@@ -81,6 +79,33 @@ def _process_simple_merge(result: Result, stream_result_text: str) -> None:
         logger.warning(f"简单文本拼接失败: {e}")
 
 
+def _merge_subtitles(result: Result, stream_result, task: Task, is_first_segment: bool) -> None:
+    """仅文件转录需要按时间戳合并字幕。"""
+    try:
+        # 安全处理当前片段的 tokens
+        new_tokens = process_tokens_safely(stream_result.tokens)
+        new_timestamps = list(stream_result.timestamps)
+
+        # 使用 SequenceMatcher 进行精确拼接
+        result.tokens, result.timestamps = merge_tokens_by_sequence_matcher(
+            prev_tokens=result.tokens,
+            prev_timestamps=result.timestamps,
+            new_tokens=new_tokens,
+            new_timestamps=new_timestamps,
+            offset=task.offset,
+            overlap=task.overlap,
+            is_first_segment=is_first_segment
+        )
+
+        logger.debug(f"时间戳拼接完成: 总 {len(result.tokens)} tokens")
+
+    except (UnicodeDecodeError, UnicodeError) as e:
+        save_error_audio(np.frombuffer(task.data, dtype=np.float32), task.task_id, task.samplerate)
+        console.print(f'\n[red]编码错误: {e}')
+
+    result.text_accu = tokens_to_text(result.tokens)
+
+
 def recognize(recognizer, punc_model, task: Task) -> Result:
     """
     识别单个音频片段并更新结果
@@ -88,7 +113,7 @@ def recognize(recognizer, punc_model, task: Task) -> Result:
     这是识别流程的主入口，处理以下步骤：
     1. 解码音频并运行识别
     2. 简单文本拼接（text 字段）
-    3. 时间戳拼接（text_accu 字段）
+    3. 文件转录时执行时间戳拼接（text_accu 字段）
     4. 最终格式化（如果是最后一个片段）
     
     Args:
@@ -124,7 +149,6 @@ def recognize(recognizer, punc_model, task: Task) -> Result:
         stream = recognizer.create_stream()
         stream.accept_waveform(task.samplerate, samples)
         
-        t1 = time.time()
         # 尝试带上 context 参数（自定义 FunASREngine 支持）
         # 如果是原生 sherpa-onnx 引擎，不支持 context，会抛出 TypeError，此时回退到普通调用
         try:
@@ -140,52 +164,30 @@ def recognize(recognizer, punc_model, task: Task) -> Result:
         # 4. 简单文本拼接
         _process_simple_merge(result, stream.result.text)
 
-        # 5. 时间戳拼接（使用 SequenceMatcher 策略）
-        try:
-            # 安全处理当前片段的 tokens
-            new_tokens = process_tokens_safely(stream.result.tokens)
-            new_timestamps = list(stream.result.timestamps)
-            
-            # 使用 SequenceMatcher 进行精确拼接
-            result.tokens, result.timestamps = merge_tokens_by_sequence_matcher(
-                prev_tokens=result.tokens,
-                prev_timestamps=result.timestamps,
-                new_tokens=new_tokens,
-                new_timestamps=new_timestamps,
-                offset=task.offset,
-                overlap=task.overlap,
-                is_first_segment=is_first_segment
-            )
-            
-            logger.debug(f"时间戳拼接完成: 总 {len(result.tokens)} tokens")
-
-        except (UnicodeDecodeError, UnicodeError) as e:
-            save_error_audio(samples, task.task_id, task.samplerate)
-            console.print(f'\n[red]编码错误: {e}')
-
-        # 6. 生成 text_accu
-        result.text_accu = tokens_to_text(result.tokens)
+        if task.source != 'mic':
+            _merge_subtitles(result, stream.result, task, is_first_segment)
 
         # 如果不是最终结果，直接返回
         if not task.is_final:
-            logger.debug(f"中间结果: {result.text[:30]}...")
             return result
 
-        # 8. 格式优化
+        # 最终格式优化
         result.text = format_text(result.text, punc_model)
-        result.text_accu = format_text(result.text_accu, punc_model)
-        
-        # 如果模型不支持时间戳，用简单拼接结果回退
-        if not result.tokens and result.text:
+        # 听写只消费 text，跳过重复格式化和逐字时间戳估算。
+        if task.source == 'mic':
             result.text_accu = result.text
-            # 生成粗略的字级时间戳（均匀分布）
-            chars = list(result.text_accu.replace(' ', ''))
+        elif result.tokens:
+            result.text_accu = format_text(result.text_accu, punc_model)
+        else:
+            # 无时间戳的模型仍需为文件字幕估算字级时间。
+            result.text_accu = result.text
+            chars = list(result.text.replace(' ', ''))
             if chars and result.duration > 0:
                 time_per_char = result.duration / len(chars)
                 result.tokens = chars
                 result.timestamps = [i * time_per_char for i in range(len(chars))]
                 logger.warning(f"模型无时间戳，使用粗略估计: {len(chars)} 字符, {result.duration:.2f}s")
-        
+
         result = _results.pop(task.task_id)
         result.is_final = True
         
@@ -197,7 +199,6 @@ def recognize(recognizer, punc_model, task: Task) -> Result:
             f"process_time={process_time:.3f}(s), "
             f"RTF={rtf_value:.3f}"
         )
-        logger.debug(f"最终文本: {result.text[:100]}...")
 
         return result
 

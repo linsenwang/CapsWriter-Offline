@@ -1,0 +1,15 @@
+# macOS 听写客户端，快捷键由 Hammerspoon 处理。
+colorama
+rich
+numpy
+sounddevice
+websockets
+av
+pynput
+pyclip
+
+# 截图校对、角色配置热重载及现有模型接口
+Pillow
+ollama
+openai
+watchdog

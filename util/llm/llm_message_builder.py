@@ -1,4 +1,3 @@
-
 # coding: utf-8
 """
 LLM 消息构建模块
@@ -161,7 +160,7 @@ class MessageBuilder:
             self._build_user_message(role_config, user_content, image_b64, image_mime)
         )
 
-        # 打印完整的上下文 JSON
+        # 记录上下文统计
         self._debug_print_messages(
             role_config.name, role_config, messages, image_tokens=image_tokens
         )
@@ -242,7 +241,7 @@ class MessageBuilder:
         messages: List[Dict],
         image_tokens: int = 0,
     ):
-        """打印调试信息（上下文统计和完整消息）"""
+        """记录上下文统计，不输出口述内容和图片。"""
         try:
             # 计算上下文统计信息（多模态 content 是列表，需先抽文本）
             total_tokens = 0
@@ -278,18 +277,10 @@ class MessageBuilder:
             # 1. 首先用 DEBUG 级别打印详细统计信息
             logger.debug("\n".join(debug_msg))
 
-            # 2. 只有最新的一条用户消息用 INFO 打印
-            last_msg = messages[-1]
-            content = self._content_text(last_msg.get('content', ''))
-
-            info_msg = [
-                f"\n{'='*70}",
-                f"[LLM 请求] 角色: {role_name if role_name else '默认'}",
-            ]
-            if image_tokens:
-                info_msg.append(f"附图 tokens: {image_tokens}")
-            info_msg.extend([f"{content}", f"{'='*70}\n"])
-            logger.info("\n".join(info_msg))
+            logger.info(
+                f"校对请求，角色 {role_name or '默认'}，附图 tokens: {image_tokens}，"
+                f"上下文约 {total_tokens} tokens"
+            )
 
         except Exception as e:
             logger.error(f"消息日志输出失败: {e}")

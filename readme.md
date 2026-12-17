@@ -1,11 +1,18 @@
 # CapsWriter-Offline (v2.5)
 
+## 当前用法 · Mac 听写
+
+**按住听写键说话，松开后结合聚焦窗口截图校对，结果输入光标所在位置。** Hammerspoon 负责快捷键和客户端自启。麦克风按需打开，空闲 10 秒后释放，优先使用 Wireless Mic Rx、AirPods Pro 2，最后回退到系统默认设备。
+
+- Mac 通过 WebSocket 向远端发送音频，使用 Opus 压缩。服务不可达时，Hammerspoon 通过 SSH 别名 `rmsh` 唤醒 PM2 的 `capswriter-server`。远端运行 Qwen3-ASR-1.7B，保留其独立的 `resident_vllm` 配置。
+- Hammerspoon 在开始录音时截取聚焦窗口。松开后，客户端将截图、窗口标题和识别文字发给 `rmsh` 上的 `qwen3.5:9b`，用于校对术语和错字。截图可能包含隐私信息。只启用 `LLM/default.py`，不触发翻译和助理。热词、语音命令、结果广播、录音保存及日记均关闭。麦克风结果不生成字幕时间戳。
+- 截图长边上限保持 1280 像素，使用 JPEG 质量 90 并保留完整色度。将 `config_client.py` 的 `screenshot_jpeg_quality` 设为 0 可改用 PNG。输入法切换与校对请求并行，等完整结果通过校验后再上屏。
+- 本机配置在 `config_client.py`。快捷键见 `~/.hammerspoon/lib/shortcuts.lua` 的 `dictate`，截图开关在 `~/.hammerspoon/lib/config.lua`。修改 Python 配置后需重启对应进程。Mac 客户端由 Hammerspoon 启动以使用麦克风权限。
+- 仅安装 Mac 听写依赖可用 `python -m pip install -r requirements-dictation.txt`。运行 `PYTHONPATH=. python tests/verify_dictation.py` 可离线验证默认听写配置和文字处理。
+
+以下为完整功能及其他部署方式的说明，默认按键和功能开关以本机配置为准。
+
 ![demo](assets/demo.png)
-
-> **按住 CapsLock 说话，松开就上屏。就这么简单。**
-
-**CapsWriter-Offline** 是一个专为 Windows / macOS 打造的**完全离线**语音输入工具。
-
 
 ## 🚀 更新说明：
 
@@ -142,7 +149,7 @@ A: 是的，macOS 目前不支持单事件抑制，因此 CapsLock 等切换键�
 A: 请确认 `start_client.exe` 的黑窗口还在运行。若想在管理员权限运行的程序中输入，也需以管理员权限运行客户端。
 
 **Q: 为什么识别结果没字？**  
-A: 到 `年/月/日` 文件夹中检查录音文件，看是不是没有录到音；听听录音效果，是不是麦克风太差，建议使用桌面 USB 麦克风；检查麦克风权限。
+A: 检查麦克风权限和提示中的设备名称。仅当开启 `save_audio` 后，才会在 `年/月/日` 文件夹生成录音，供回听排查。
 
 **Q: 我可以用显卡加速吗？**  
 A: 目前 Fun-ASR-Nano 模型支持显卡加速，Encoder 使用 DirectML 加速（默认关闭），Decoder 使用 Vulkan 加速。但是对于高U低显的集显用户，显卡加速的效果可能还不如CPU，可以到 `config_server.py` 中把 `dml_enable` 或 `vulkan_enable` 设为 False 以禁用显卡加速。Paraformer 和 SenseVoice 本身在 CPU 上就已经超快，用 DirectML 加速反而每次识别会有 200ms 启动开销，因此对它们没有支持显卡加速。

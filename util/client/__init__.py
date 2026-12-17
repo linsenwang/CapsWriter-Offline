@@ -32,14 +32,20 @@ from util.client.shortcut import Shortcut, ShortcutManager
 # 输出模块
 from util.client.output import ResultProcessor, TextOutput
 
-# 转录模块
-from util.client.transcribe import FileTranscriber, SrtAdjuster
+# 保留原有导入接口，麦克风模式无需加载字幕、日记或图形界面。
+def __getattr__(name):
+    """按需加载可选组件。"""
+    if name in ('FileTranscriber', 'SrtAdjuster'):
+        from . import transcribe
+        return getattr(transcribe, name)
+    if name == 'DiaryWriter':
+        from .diary import DiaryWriter
+        return DiaryWriter
+    if name == 'TipsDisplay':
+        from .ui import TipsDisplay
+        return TipsDisplay
+    raise AttributeError(name)
 
-# 日记模块
-from util.client.diary import DiaryWriter
-
-# UI 模块
-from util.client.ui import TipsDisplay
 
 __all__ = [
     # 核心

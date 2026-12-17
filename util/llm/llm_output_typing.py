@@ -1,3 +1,4 @@
+# coding: utf-8
 """
 LLM Typing 输出模式
 
@@ -79,12 +80,10 @@ async def handle_typing_mode(text: str, paste: bool = None, matched_hotwords=Non
     reset()  # 重置停止标志
 
     try:
-        if paste:
-            return await _process_paste(handler, role_config, content, matched_hotwords)
-        else:
-            return await _process_streaming(handler, role_config, content, matched_hotwords)
-
+        return await _polish_and_output(handler, role_config, content, matched_hotwords, paste)
     except Exception as e:
+        if should_stop():
+            return ("", 0, 0.0)
         result_text, _ = handle_llm_error(e, content, role_config.name if role_config else "LLM")
         result_text = TextOutput.strip_punc(result_text)
         await output_text(result_text, paste)
@@ -100,69 +99,38 @@ def _prepare_output(role_config, content: str, raw_text: str) -> str:
     return TextOutput.strip_punc(cleaned) or TextOutput.strip_punc(content)
 
 
-async def _process_paste(handler, role_config, content, matched_hotwords) -> tuple:
-    """处理粘贴模式：获取全文后一次性粘贴"""
-    polished_text, token_count, gen_time = await to_thread(
-        handler.process, role_config, content, matched_hotwords, None, should_stop
+async def _polish_and_output(handler, role_config, content, matched_hotwords, paste) -> tuple:
+    """让输入法切换与同一次校对请求重叠，等完整结果通过校验后再输出。"""
+    loop = asyncio.get_running_loop()
+    # process 已在内部收集所有文本，无需再通过回调缓存一份。
+    inference = loop.run_in_executor(
+        None, handler.process, role_config, content, matched_hotwords, None, should_stop
     )
-    if should_stop():
-        logger.info("LLM 输出已被中断，跳过粘贴")
-        return ("", 0, 0.0)
-
-    final_text = _prepare_output(role_config, content, polished_text or content)
-    await paste_text(final_text, restore_clipboard=Config.restore_clip)
-    return (final_text, token_count, gen_time)
-
-
-async def _process_streaming(handler, role_config, content, matched_hotwords) -> tuple:
-    """处理流式打字模式：边生成边模拟按键打字"""
-    # 打字模式：先切换到英文输入法，避免中文输入法干扰英文输出
     switched = False
-    if Config.switch_input_method:
-        switched = _text_output.switch_to_english()
-        if switched:
-            # 等待输入法切换真正生效，避免开头字符被中文输入法拦截
-            await asyncio.sleep(SWITCH_SETTLE_DELAY)
-        elif _has_english(content):
-            # 切换失败且内容含英文：回退到粘贴模式，避免英文被中文输入法吞掉
-            logger.warning("英文输入法切换失败且内容含英文，回退到粘贴模式")
-            return await _process_paste(handler, role_config, content, matched_hotwords)
-
     try:
-        return await _streaming_inner(handler, role_config, content, matched_hotwords)
+        if not paste and Config.switch_input_method:
+            try:
+                switched = await to_thread(_text_output.switch_to_english)
+            except Exception as e:
+                logger.warning(f"切换输入法失败，含英文时将使用粘贴：{e}")
+            if switched:
+                await asyncio.sleep(SWITCH_SETTLE_DELAY)
+
+        polished_text, token_count, gen_time = await inference
+        if should_stop():
+            logger.info("LLM 输出已被中断，跳过上屏")
+            return ("", 0, 0.0)
+
+        final_text = _prepare_output(role_config, content, polished_text or content)
+        # 校对可能把中文读音改成英文术语，按最终文本决定是否需要粘贴。
+        if paste or (Config.switch_input_method and not switched and _has_english(final_text)):
+            await paste_text(final_text, restore_clipboard=Config.restore_clip)
+        else:
+            _type_text(final_text)
+        return (final_text, token_count, gen_time)
     finally:
         if switched:
             _text_output.restore_input()
-
-
-async def _streaming_inner(handler, role_config, content, matched_hotwords) -> tuple:
-    """收集完整输出，清理掉思考过程后再统一打字。
-
-    不再边生成边打字：模型偶尔会把“根据规则……因此……”的分析写进
-    content，实时打字会把这些过程一起打进输入框。先缓冲、清理，
-    再一次性输出，能保证只打最终文本。
-    """
-    chunks = []
-
-    def collect_chunk(chunk: str):
-        if chunk:
-            chunks.append(chunk)
-
-    polished_text, token_count, gen_time = await to_thread(
-        handler.process, role_config, content, matched_hotwords, collect_chunk, should_stop
-    )
-
-    # 用户按 ESC 或开始新录音时，不把半截思考过程打出去
-    if should_stop():
-        logger.info("LLM 输出已被中断，跳过打字")
-        return ("", 0, 0.0)
-
-    raw_text = polished_text or ''.join(chunks) or content
-    final_text = _prepare_output(role_config, content, raw_text)
-
-    logger.debug(f"output_text: type '{final_text}'")
-    _type_text(final_text)
-    return (final_text, token_count, gen_time)
 
 
 async def output_text(text: str, paste: bool = None):

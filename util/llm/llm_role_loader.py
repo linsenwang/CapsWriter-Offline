@@ -1,3 +1,4 @@
+# coding: utf-8
 """
 LLM 角色加载器
 
@@ -18,7 +19,8 @@ class RoleLoader:
 
     def __init__(self):
         self.roles_registry: Dict[str, RoleConfig] = {}
-        from config_client import BASE_DIR
+        from config_client import BASE_DIR, ClientConfig
+        self.default_only = getattr(ClientConfig, "llm_default_only", False)
         self.llm_dir = Path(BASE_DIR) / 'LLM'
         self.load_all_roles()
 
@@ -56,6 +58,8 @@ class RoleLoader:
         errors = []
 
         for file_path in sorted(self.llm_dir.glob('*.py')):
+            if self.default_only and file_path.name != 'default.py':
+                continue
             if file_path.name == '__init__.py':
                 continue
 
@@ -97,6 +101,8 @@ class RoleLoader:
         try:
             file_path = Path(file_path)
 
+            if self.default_only and file_path.name != 'default.py':
+                return False, '仅启用默认校对角色'
             if file_path.suffix != '.py' or file_path.name == '__init__.py':
                 return False, "不是角色文件"
 

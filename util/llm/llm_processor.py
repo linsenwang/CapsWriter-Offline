@@ -1,3 +1,4 @@
+# coding: utf-8
 """
 LLM 处理引擎
 
@@ -194,7 +195,6 @@ class LLMProcessor:
             f"总耗时: {total_time:.2f}s, 生成时间: {generation_time:.2f}s, "
             f"输出 tokens: {total_tokens}, 速度: {speed:.1f} tokens/s"
         )
-        logger.info(f"LLM 输出结果: {full_response}")
 
         # Token 估算兜底（针对 Ollama 等不返回 usage 的提供商）
         if total_tokens == 0 and full_response:

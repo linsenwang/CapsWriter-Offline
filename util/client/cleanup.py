@@ -1,3 +1,4 @@
+# coding: utf-8
 """
 客户端资源清理模块
 
@@ -5,6 +6,9 @@
 """
 
 import asyncio
+from platform import system
+
+from config_client import ClientConfig as Config
 from . import logger
 from util.common.lifecycle import lifecycle
 from util.client.state import get_state, console
@@ -23,6 +27,12 @@ def cleanup_client_resources():
     """
     state = get_state()
     
+    if state.udp_controller:
+        state.udp_controller.stop()
+
+    if state.hotword_manager:
+        state.hotword_manager.stop_file_watcher()
+
     # 停止快捷键监听
     if state.shortcut_handler:
         try:
@@ -43,15 +53,9 @@ def cleanup_client_resources():
     if state.stream_manager:
         try:
             if hasattr(state.stream_manager, 'close'):
-                 state.stream_manager.close()
-            # state.stream will be set to None in state.reset() later
+                state.stream_manager.close()
         except Exception as e:
             logger.warning(f"停止音频流时发生错误: {e}")
-
-    # 停止结果处理器
-    if state.processor:
-        # processor 可能没有显式的 stop，主要依赖 loop 退出
-        pass
 
     # 关闭 WebSocket 连接
     if state.websocket is not None:
@@ -80,12 +84,9 @@ def cleanup_client_resources():
         except Exception as e:
             logger.warning(f"停止空闲监控时发生错误: {e}")
 
-    # 停止托盘图标
-    try:
+    if Config.enable_tray and system() != 'Darwin':
         from util.client.ui import stop_tray
         stop_tray()
-    except Exception as e:
-        logger.warning(f"停止托盘图标时发生错误: {e}")
 
     logger.info("客户端资源清理完成")
     console.print('[green4]再见！')
