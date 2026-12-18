@@ -1,32 +1,9 @@
-# basic and cli
-rich
-typer
-colorama
-markdown
-
-# system, input, hardware
-keyboard; platform_system=='Windows'
-pynput
-pyclip
-sounddevice
-watchdog
-
-# network and api 
-websockets
-openai
-ollama
-httpx
-
-# data process
+# Mac 听写和截图校对
+av
 numpy
-numba
-pypinyin
-srt
-
-# tray and image
-pystray
+ollama
+pyclip
 Pillow
-tkhtmlview
-
-# build
-pyinstaller
+pynput
+sounddevice
+websockets>=15

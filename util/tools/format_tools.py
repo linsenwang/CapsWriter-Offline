@@ -74,31 +74,3 @@ def adjust_space(text: str) -> str:
         优化后的文本
     """
     return _EN_IN_ZH_PATTERN.sub(_replacer, text)
-
-
-if __name__ == "__main__":
-    # 测试用例
-    test_cases = [
-        "这是hello世界",
-        "hello世界",
-        "这是hello",
-        "这是   hello   ",
-        "这是一个iPhone手机",
-        "这是一个iPhone15手机",
-        "尝试一下 C O M F Y U I",
-        "尝试一下 C O M F Y U I怎么样",
-        "你可以试一下 F P 32 和 F P 16 如何",
-        "I have a phone",
-        "C++是非常强的语言",
-        "数字123也会测试",
-        "Mixed中文English测试",
-        "TCP/IP协议",
-        "100%的安全",
-        "C# 也是一门语言",
-    ]
-
-    print(f"{'Original Text':<25} | {'Adjusted Text'}")
-    print("-" * 60)
-    for text in test_cases:
-        print(f"{text:<25} | {adjust_space(text)}")
-

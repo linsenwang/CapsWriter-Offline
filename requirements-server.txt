@@ -1,19 +1,7 @@
-# ASR core
-sherpa-onnx
+# rmsh 主服务环境。常驻 vLLM 进程沿用独立的 mineru 环境。
+av
 numpy
-gguf
-onnxruntime-directml; platform_system=='Windows'
-onnxruntime; platform_system=='Darwin' or platform_system=='Linux'
-
-# basic
-rich
-websockets
-watchdog
-pypinyin
-
-# tray and image
-pystray
-Pillow
-
-markdown
-tkhtmlview
+ollama
+qwen-asr
+scipy
+websockets>=15

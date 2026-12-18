@@ -1,175 +1,150 @@
 # coding: utf-8
-"""运行 PYTHONPATH=. python tests/verify_dictation.py，无需麦克风、远端或真实打字。"""
-
+"""在根目录运行 PYTHONPATH=. python tests/verify_dictation.py，不操作麦克风、桌面或远端。"""
 import asyncio
 import base64
-import json
-import sys
-import time
+from contextlib import ExitStack
 from pathlib import Path
 from threading import Barrier
 from types import SimpleNamespace
-from contextlib import ExitStack
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import Mock, patch
+
+import numpy as np
+import websockets
 
 from config_client import ClientConfig as Config
-from util.client.cleanup import cleanup_client_resources
-from util.client.output import ResultProcessor
-from util.client.startup import setup_client_components
-from util.client.state import ClientState
-from util.client.udp import UDPController
-from util.server.server_classes import Task
-from util.server.server_recognize import recognize
-
-
-async def check_client():
-    """验证按需打开麦克风、输出、空结果及可选模块隔离。"""
-    with ExitStack() as stack:
-        stack.enter_context(patch.object(ClientState, '_write_status_file'))
-        stack.enter_context(patch.object(UDPController, 'start'))
-        stack.enter_context(patch('util.client.global_hotkey.get_global_hotkey_manager'))
-        stack.enter_context(patch('util.llm.llm_handler.LLMFileWatcher'))
-        prefetch = stack.enter_context(patch('util.tools.window_capture.start_prefetch'))
-        stack.enter_context(patch('util.tools.window_capture.take_prefetched', return_value={
-            'image_b64': 'dGVzdA==', 'width': 640, 'height': 480,
-        }))
-        stack.enter_context(patch('util.tools.window_capture.capture_focused_window', side_effect=AssertionError))
-        stack.enter_context(patch.object(Config, 'switch_input_method', False))
-        output = stack.enter_context(patch('util.llm.llm_output_typing._type_text'))
-        stack.enter_context(patch('util.llm.llm_output_typing.paste_text', side_effect=AssertionError))
-        diary = stack.enter_context(patch('util.llm.llm_write_md.write_llm_md'))
-        process = stack.enter_context(patch('util.llm.llm_processor.LLMProcessor.process',
-                                            return_value=('语音测试。', 4, 0.1)))
-        from util.llm import get_handler
-        state = setup_client_components('.')
-        try:
-            assert state.stream is None and '__udp__' in state.shortcut_handler.tasks
-            # 用模拟音频流和连接验证首次按键，避免访问系统麦克风或发送音频。
-            state.stream_manager.reopen = Mock(return_value=Mock())
-            state.websocket = SimpleNamespace(subprotocol='binary', send=AsyncMock())
-            addr = ('127.0.0.1', 0)
-            state.udp_controller._handle_command('START', addr)
-            assert state.recording
-            state.stream_manager.reopen.assert_called_once()
-            state.udp_controller._handle_command('STOP', addr)
-            assert not state.recording
-            task = state.shortcut_handler.tasks['__udp__']
-            await asyncio.wait_for(asyncio.wrap_future(task.task), 2)
-            await state.audio_sender
-            assert json.loads(state.websocket.send.call_args.args[0])['is_final']
-            state.websocket = None
-
-            processor = ResultProcessor(state)
-            handler = get_handler()
-            role, content = handler.detect_role('翻译这句话')
-            assert role.dictation_only and role.enable_screenshot and content == '翻译这句话'
-            assert len(handler.roles) == 1 and state.hotword_manager is None
-            prefetch.assert_called_once_with(role.screenshot_max_edge)
-            processor._text_output.output = AsyncMock(side_effect=AssertionError)
-            state.send_status = Mock()
-            result = dict(text='语音测试。', time_submit=1, time_complete=2, is_final=False)
-            await processor._handle_message(json.dumps(result))
-            output.assert_not_called()
-            result['is_final'] = True
-            await processor._handle_message(json.dumps(result))
-            output.assert_called_once_with('语音测试')
-            assert process.call_args.kwargs['messages'][-1]['images'] == ['dGVzdA==']
-            diary.assert_not_called()
-            assert state.last_output_text == '语音测试'
-            assert state.send_status.call_args.args[0] == 'DONE'
-            result['text'] = ''
-            await processor._handle_message(json.dumps(result))
-            assert output.call_count == 1
-            assert '没有采到声音' in state.send_status.call_args.args[1]
-            state.udp_controller._handle_command('STOP_LLM', ('127.0.0.1', 0))
-        finally:
-            cleanup_client_resources()
-    for name in ('util.hotword', 'util.ui', 'LLM.小助理', 'LLM.翻译',
-                 'util.client.transcribe', 'util.client.diary', 'util.client.voice_command'):
-        assert name not in sys.modules, name
+from util.client.audio.recorder import send_audio
+from util.client.output import text_output
+from util.client.state import ClientState, Session
+from util.client.udp import udp_control
+from util.client.websocket_manager import receive
+from util.common.opus import PROTOCOL, protocols
+from util.llm.polish import build_messages, load_role, polish
+from util.server.server_cosmic import Cosmic
+from util.server.server_ws_recv import Recording, ws_recv
+from util.tools.window_capture import _encode_image
 
 
 def check_screenshot():
-    """验证示例截图可按配置编码，图片类型与实际数据一致。"""
-    from LLM.default import screenshot_max_edge
-    from util.tools.window_capture import _encode_image
-    assert screenshot_max_edge == 1280
+    """检查默认角色、实际编码及 Ollama 附图。"""
+    role = load_role()
+    assert role.enable_screenshot and role.screenshot_max_edge == 1280
     for quality, mime, signature in [(90, 'image/jpeg', b'\xff\xd8'), (0, 'image/png', b'\x89PNG')]:
         with patch.object(Config, 'screenshot_jpeg_quality', quality):
-            image, width, height, actual = _encode_image(Path('assets/demo.png'), screenshot_max_edge)
-            assert max(width, height) == screenshot_max_edge and actual == mime
+            image, width, height, actual = _encode_image(Path('assets/demo.png'), role.screenshot_max_edge)
+            assert max(width, height) == 1280 and actual == mime
             assert base64.b64decode(image).startswith(signature)
+            request = build_messages(role, '翻译这句话', dict(image_b64=image))
+            assert request[-1]['images'] == [image] and request[-1]['content'].endswith('翻译这句话')
 
 
-async def check_parallel_output():
-    """输入法准备与校对应当重叠，每次只发起一次推理，并保留中断和粘贴回退。"""
-    from util.llm import llm_output_typing as typing
-    role = SimpleNamespace(dictation_only=True)
+def check_segments():
+    """验证 60 秒切片、4 秒重叠和末帧完整性。"""
+    frame = dict(seg_duration=60, seg_overlap=4, is_final=False)
+    recording = Recording(frame, False)
+    frame['data'] = base64.b64encode(bytes(64000 * 68))
+    first, = recording.feed(frame)
+    assert len(first) == 64000 * 64
+    frame.update(data='', is_final=True, audio_bytes=64000 * 68)
+    last, = recording.feed(frame)
+    assert len(last) == 64000 * 8
+    try:
+        list(recording.feed(dict(frame, audio_bytes=1)))
+    except ValueError:
+        return
+    raise AssertionError('未拦截异常音频长度')
+
+
+async def check_pipeline():
+    """真实本机 WebSocket 和 Opus，模拟设备、识别和校对，验证按键到上屏。"""
+    state = ClientState()
+    state.send_status = Mock()
+    state.write_status = Mock()
+    mic = Mock()
+    control = udp_control.UDPController(state)
+    transport = Mock()
+    control.connection_made(transport)
+    control.datagram_received(b'PING', ('127.0.0.1', 0))
+    assert transport.sendto.call_args.args[0].startswith(b'PONG ')
     barrier = Barrier(2, timeout=3)
+    output = asyncio.Event()
 
-    def infer(*args):
-        """等到输入法线程也已启动，再返回完整校对结果。"""
-        barrier.wait()
-        return '配置 Python。', 3, 0.1
+    def infer(audio):
+        """校验输入时长。"""
+        assert len(audio) == 16000 * 4
+        return '这个输入发很好用。'
 
     def switch():
-        """如果串行执行，两个任务无法同时到达此处。"""
+        """确认校对和切换同时进行。"""
         barrier.wait()
-        return True
+        return True, '原输入法'
 
-    handler = Mock()
-    handler.process.side_effect = infer
-    with ExitStack() as stack:
-        stack.enter_context(patch.object(Config, 'switch_input_method', True))
-        stack.enter_context(patch.object(typing, 'SWITCH_SETTLE_DELAY', 0))
-        prepare = stack.enter_context(patch.object(typing._text_output, 'switch_to_english', side_effect=switch))
-        restore = stack.enter_context(patch.object(typing._text_output, 'restore_input'))
-        output = stack.enter_context(patch.object(typing, '_type_text'))
-        paste = stack.enter_context(patch.object(typing, 'paste_text'))
-        stop = stack.enter_context(patch.object(typing, 'should_stop', return_value=False))
-        args = (handler, role, '配置 Python', [], False)
-        await typing._polish_and_output(*args)
-        handler.process.assert_called_once()
-        output.assert_called_once_with('配置 Python')
-        restore.assert_called_once()
+    def chat(**kwargs):
+        """替代网络模型，返回易于校验的校对结果。"""
+        assert kwargs['messages'][-1]['images'] == ['dGVzdA==']
+        barrier.wait()
+        return iter([SimpleNamespace(message=SimpleNamespace(content='这个输入法很好用。'))])
 
-        handler.process.side_effect = None
-        handler.process.return_value = ('配置 Python。', 3, 0.1)
-        prepare.side_effect = None
-        prepare.return_value = False
-        await typing._polish_and_output(*args)
-        paste.assert_awaited_once_with('配置 Python', restore_clipboard=Config.restore_clip)
+    def type_result(session, text, ready):
+        """替代实际打字。"""
+        assert ready and text == '这个输入法很好用'
+        output.set()
 
-        prepare.return_value = True
-        stop.return_value = True
-        assert await typing._polish_and_output(*args) == ('', 0, 0.0)
-        assert handler.process.call_count == 3 and restore.call_count == 2
-        assert output.call_count == paste.await_count == 1
+    async with websockets.serve(ws_recv, '127.0.0.1', 0, subprotocols=protocols(False)) as server:
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(Config, 'addr', '127.0.0.1'))
+            stack.enter_context(patch.object(Config, 'port', server.sockets[0].getsockname()[1]))
+            stack.enter_context(patch.object(Cosmic, 'pool', None))
+            stack.enter_context(patch('util.server.server_ws_recv.recognize', infer))
+            stack.enter_context(patch.object(udp_control, 'capture_focused_window',
+                                             return_value={'image_b64': 'dGVzdA=='}))
+            model = stack.enter_context(patch('util.llm.polish._client'))
+            model.return_value.chat.side_effect = chat
+            stack.enter_context(patch.object(text_output, 'switch_input', switch))
+            restore = stack.enter_context(patch.object(text_output, '_input'))
+            stack.enter_context(patch.object(text_output, 'type_text', type_result))
+            workers = [asyncio.create_task(coro) for coro in
+                       (udp_control.control(state, mic), send_audio(state), receive(state))]
+            try:
+                while state.websocket is None:
+                    await asyncio.sleep(0.01)
+                assert state.websocket.subprotocol == PROTOCOL
+                control.datagram_received(b'START', None)
+                while not state.recording:
+                    await asyncio.sleep(0.01)
+                for _ in range(20):
+                    state.audio.put_nowait((state.session, np.ones((2400, 1), dtype=np.float32) * 0.1))
+                control.datagram_received(b'STOP', None)
+                await output.wait()
+                while not restore.called:
+                    await asyncio.sleep(0.01)
+                restore.assert_called_once_with('select', '原输入法')
+                model.return_value.chat.assert_called_once()
+                control.datagram_received(b'CANCEL', None)
+                assert polish(state.session, '中止', None) == ''
+            finally:
+                for task in workers:
+                    task.cancel()
+                await asyncio.gather(*workers, return_exceptions=True)
 
 
-def check_server():
-    """检查长听写拼接，并确认文件转录仍生成时间戳。"""
-    engine = Mock()
-    stream = engine.create_stream.return_value
-    for source in ('mic', 'file'):
-        for final, text in [(False, '语音输入'), (True, '测试完成')]:
-            stream.result = SimpleNamespace(text=text)
-            if source == 'file':
-                stream.result.tokens = []
-                stream.result.timestamps = []
-            task = Task(source, bytes(64000), 0, 0, source, '连接', final, 0, time.time())
-            result = recognize(engine, None, task)
-            assert result.is_final == final
-        assert result.text == result.text_accu == '语音输入测试完成'
-        assert len(result.timestamps) == len(result.tokens) == (0 if source == 'mic' else 8)
+async def check_fallback():
+    """校对失败保留原文，新录音打断旧输出。"""
+    session = Session(None, load_role())
+    with patch('util.llm.polish._client', side_effect=TimeoutError):
+        assert polish(session, '测试原文', None) == '测试原文'
+    state = ClientState()
+    state.send_status = Mock()
+    state.session = session
+    with patch.object(text_output, 'switch_input', return_value=(True, None)), \
+         patch.object(text_output, 'polish', side_effect=lambda *args: session.cancelled.set()), \
+         patch.object(text_output, 'type_text') as out:
+        await text_output.process_result(state, session, '中断测试')
+        out.assert_not_called()
 
 
 if __name__ == '__main__':
-    assert Config.llm_enabled and Config.llm_default_only
-    assert not any((Config.save_audio, Config.save_transcript, Config.udp_broadcast,
-                    Config.hot, Config.hot_rule, Config.enable_tray))
-    asyncio.run(check_client())
     check_screenshot()
-    asyncio.run(check_parallel_output())
-    check_server()
-    print('语音输入检查通过')
+    check_segments()
+    asyncio.run(asyncio.wait_for(check_pipeline(), 10))
+    asyncio.run(check_fallback())
+    print('听写、截图校对、上屏和中断检查通过')

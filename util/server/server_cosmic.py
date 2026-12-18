@@ -1,43 +1,32 @@
 # coding: utf-8
-"""
-服务端全局状态模块
+"""在独立进程中加载一次 Qwen3-ASR，复用远端已有的常驻推理服务。"""
+import re
+import signal
+import numpy as np
 
-提供服务端运行时的全局共享状态，包括 WebSocket 连接池和消息队列。
-使用类变量实现全局状态，方便跨模块访问。
-"""
-
-from multiprocessing import Queue
-from typing import Dict, List, Optional
-
-import websockets
-from rich.console import Console
-
-# Rich console 用于控制台输出（服务端统一使用此实例）
-console = Console(highlight=False)
+from config_server import ServerConfig as Config
+from util.constants import AudioFormat
 
 
 class Cosmic:
-    """
-    服务端全局状态容器
-    
-    存储服务端运行时的共享状态：
-    - sockets: WebSocket 连接字典，以 socket_id 为键
-    - sockets_id: 跨进程的 socket ID 列表（由 Manager 创建）
-    - queue_in: 任务输入队列（主进程 -> 识别进程）
-    - queue_out: 结果输出队列（识别进程 -> 主进程）
-    
-    Note:
-        使用类变量而非实例变量，确保全局唯一。
-        sockets_id 需要在 core_server.py 中使用 Manager().list() 初始化。
-    """
-    # WebSocket 连接池
-    sockets: Dict[str, websockets.WebSocketClientProtocol] = {}
-    
-    # 跨进程共享的 socket ID 列表（需要用 Manager().list() 初始化）
-    sockets_id: Optional[List] = None
-    
-    # 消息队列
-    queue_in: Queue = Queue()
-    queue_out: Queue = Queue()
-    
+    """主进程管理进程池，子进程独占识别引擎。"""
 
+    pool = None
+    engine = None
+
+
+def load_model():
+    """加载后才开放 WebSocket 端口，避免客户端误判就绪。"""
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    from util.qwen_asr_hf import create_asr_engine
+    Cosmic.engine = create_asr_engine(model_path=Config.model_path, backend=Config.backend)
+
+
+def recognize(audio):
+    """识别一个 16 kHz 单声道片段。"""
+    if not audio:
+        return ''
+    stream = Cosmic.engine.create_stream()
+    stream.accept_waveform(AudioFormat.SAMPLE_RATE, np.frombuffer(audio, dtype=np.float32))
+    Cosmic.engine.decode_stream(stream)
+    return re.sub(r'\s+', ' ', stream.result.text.replace('@@', '').strip())

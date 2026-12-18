@@ -1,3 +1,4 @@
+# coding: utf-8
 """
 Ollama 模型生命周期管理
 
@@ -7,10 +8,10 @@ Ollama 模型生命周期管理
 
 这样模型启停跟随 pm2 管理的服务进程，避免服务停止后仍占用 GPU。
 """
-import logging
+from . import logger
 from ollama import Client as OllamaClient
 
-logger = logging.getLogger('ollama_lifecycle')
+
 
 # 默认配置（避免导入 util.llm 触发连锁依赖）
 DEFAULT_OLLAMA_HOST = 'http://localhost:11434'

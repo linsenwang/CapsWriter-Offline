@@ -1,149 +1,67 @@
 # coding: utf-8
-"""
-UDP 控制模块
-
-通过 UDP 信号控制录音的开始和停止，使外部程序能够触发语音转录。
-
-命令协议：
-- START: 开始录音
-- STOP: 停止录音
-"""
-
-from __future__ import annotations
-
-import socket
-import threading
-from typing import TYPE_CHECKING
+"""Hammerspoon 本地录音控制。"""
+import asyncio
 
 from config_client import ClientConfig as Config
-from . import logger
+from util.client import logger
+from util.client.state import Session
+from util.llm.polish import load_role
+from util.tools.window_capture import capture_focused_window
 
-if TYPE_CHECKING:
-    from util.client.shortcut.shortcut_manager import ShortcutManager
+
+class UDPController(asyncio.DatagramProtocol):
+    """心跳直接应答，音频设备操作排队执行。"""
+
+    def __init__(self, state):
+        self.state = state
+
+    def connection_made(self, transport):
+        """保存本机控制端口。"""
+        self.transport = transport
+
+    def datagram_received(self, data, addr):
+        """响应心跳，并接收开始、结束和中断命令。"""
+        cmd = data.strip().upper()
+        if cmd == b'PING':
+            self.transport.sendto(f'PONG {Config.addr} {Config.port}'.encode(), addr)
+        elif cmd in (b'CANCEL', b'STOP_LLM'):
+            self.state.cancel()
+        elif cmd in (b'START', b'STOP'):
+            self.state.commands.put_nowait(cmd)
 
 
-
-class UDPController:
-    """
-    UDP 控制器
-    
-    在后台线程监听 UDP 端口，接收控制命令来开始/停止录音。
-    """
-    
-    def __init__(self, shortcut_manager: ShortcutManager):
-        """
-        初始化 UDP 控制器
-
-        Args:
-            shortcut_manager: 快捷键管理器实例，用于调用录音控制方法
-        """
-        self.manager = shortcut_manager
-        self.running = False
-        self._thread = None
-        self._sock = None
-    
-    def start(self) -> None:
-        """启动 UDP 监听"""
-        if self.running:
-            return
-        
-        self.running = True
-        self._thread = threading.Thread(target=self._listen, daemon=True, name="UDPController")
-        self._thread.start()
-        logger.info(f"UDP 控制器已启动，监听端口: {Config.udp_control_port}")
-    
-    def stop(self) -> None:
-        """停止 UDP 监听"""
-        self.running = False
-        if self._sock:
-            try:
-                self._sock.close()
-            except Exception:
-                pass
-        logger.info("UDP 控制器已停止")
-    
-    def _listen(self) -> None:
-        """监听循环"""
+async def control(state, microphone):
+    """串行打开和释放麦克风，松键时并行预取本次校对截图。"""
+    while True:
+        timeout = 1 if state.recording else (Config.idle_timeout if state.stream else None)
         try:
-            self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            self._sock.bind((Config.udp_control_addr, Config.udp_control_port))
-            self._sock.settimeout(0.5)
-            
-            logger.debug(f"UDP 控制器绑定到 {Config.udp_control_addr}:{Config.udp_control_port}")
-            
-            while self.running:
-                try:
-                    data, addr = self._sock.recvfrom(1024)
-                    command = data.decode('utf-8').strip().upper()
-                    self._handle_command(command, addr)
-                except socket.timeout:
-                    continue
-                except Exception as e:
-                    if self.running:
-                        logger.error(f"UDP 控制器接收错误: {e}")
-        
-        except Exception as e:
-            logger.error(f"UDP 控制器启动失败: {e}")
-        finally:
-            if self._sock:
-                self._sock.close()
-    
-    def _handle_command(self, command: str, addr: tuple) -> None:
-        """
-        处理接收到的命令
-
-        Args:
-            command: 命令字符串 (START/STOP/PING)
-            addr: 发送方地址
-        """
-        state = self.manager.state
-        
-        # 任何 UDP 命令都视为活动，更新最后活动时间
-        state.update_activity()
-
-        if command == 'PING':
-            # 响应心跳检测，并附带服务端地址，供 Hammerspoon 直接探测端口。
-            # 只回 PONG 的话，外部工具只能拿到 SSH 别名，nc 无法解析。
-            try:
-                reply = f'PONG {Config.addr} {Config.port}'.encode('utf-8')
-                self._sock.sendto(reply, addr)
-                logger.debug(
-                    f"UDP 控制：响应 PING (来自 {addr[0]}:{addr[1]}) "
-                    f"-> {Config.addr}:{Config.port}"
-                )
-            except Exception as e:
-                logger.warning(f"UDP 控制：PING 响应失败: {e}")
-            return
-
-        if command in ('CANCEL', 'STOP_LLM'):
-            # 外部工具（Hammerspoon 等）可以单独打断当前 LLM 输出，
-            # 不必等它自然结束。
-            if Config.llm_enabled:
-                from util.llm.llm_stop_monitor import request_stop
-                request_stop(f"UDP {command}")
-            return
-
-        if command == 'START':
-            # ShortcutTask.launch 统一负责按需打开麦克风和切换设备。
+            cmd = await asyncio.wait_for(state.commands.get(), timeout=timeout)
+        except asyncio.TimeoutError:
             if not state.recording:
-                logger.info(f"UDP 控制：开始录音 (来自 {addr[0]}:{addr[1]})")
-                # 使用第一个可用的快捷键任务启动录音
-                if self.manager.tasks:
-                    first_task = next(iter(self.manager.tasks.values()))
-                    first_task.launch()
-            else:
-                logger.debug("UDP 控制：忽略 START 命令（已在录音中）")
+                await asyncio.to_thread(microphone.close)
+            elif state.stream is None or not state.stream.active:
+                try:
+                    await asyncio.to_thread(microphone.reopen)
+                except Exception as exc:
+                    logger.warning(f'录音中重连麦克风失败：{exc}')
+            continue
 
-        elif command == 'STOP':
-            if state.recording:
-                logger.info(f"UDP 控制：停止录音 (来自 {addr[0]}:{addr[1]})")
-                # 停止所有录音任务
-                for task in self.manager.tasks.values():
-                    if task.is_recording:
-                        task.finish()
-            else:
-                logger.debug("UDP 控制：忽略 STOP 命令（未在录音）")
-
-        else:
-            logger.warning(f"UDP 控制：未知命令 '{command}' (来自 {addr[0]}:{addr[1]})")
+        if cmd == b'START' and not state.recording:
+            state.cancel()
+            try:
+                await asyncio.to_thread(microphone.reopen)
+                state.session = Session(state.websocket, load_role())
+            except Exception as exc:
+                logger.error(f'启动录音失败：{exc}')
+                state.send_status('DONE', '无法启动录音，请检查麦克风或配置')
+                continue
+            state.recording = True
+        elif cmd == b'STOP' and state.recording:
+            state.recording = False
+            session = state.session
+            if session.role.enable_screenshot:
+                session.screenshot = state.loop.run_in_executor(
+                    None, capture_focused_window, session.role.screenshot_max_edge, 1.0
+                )
+            state.audio.put_nowait((session, None))
+        state.write_status()

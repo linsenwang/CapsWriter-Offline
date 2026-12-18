@@ -102,7 +102,6 @@ class QwenASRHFEngine:
         verbose: bool = False,
         **backend_kwargs,
     ):
-        _ensure_qwen_asr()
         self.verbose = verbose
         self.backend = backend.lower()
         self.model_path = model_path
@@ -117,10 +116,20 @@ class QwenASRHFEngine:
         )
         kwargs.update(backend_kwargs)
 
-        if self.backend == "vllm":
+        if self.backend == "resident_vllm" and model_path == "Qwen/Qwen3-ASR-1.7B":
+            from .resident_client import Resident
+            def fallback():
+                _ensure_qwen_asr()
+                return _Qwen3ASRModel.from_pretrained(
+                    model_path, device_map=device_map, torch_dtype=dtype or "auto",
+                    local_files_only=True, **kwargs)
+            self.asr = Resident(fallback)
+        elif self.backend == "vllm":
+            _ensure_qwen_asr()
             kwargs.setdefault("gpu_memory_utilization", gpu_memory_utilization)
             self.asr = _Qwen3ASRModel.LLM(model_path, **kwargs)
         else:
+            _ensure_qwen_asr()
             # transformers 后端
             kwargs.setdefault("device_map", device_map)
             if dtype:
@@ -129,6 +138,15 @@ class QwenASRHFEngine:
 
         if self.verbose:
             print(f"[QwenASR-HF] 模型加载完成")
+
+        import threading
+        self.inference_lock = threading.Lock()
+        if self.backend in ("transformers","resident_vllm") and model_path == "Qwen/Qwen3-ASR-1.7B":
+            try:
+                from .shared_asr import start
+                start(self)
+            except Exception as exc:
+                warnings.warn(f"Shared ASR unavailable: {exc}")
 
     def create_stream(self, hotwords: Optional[str] = None) -> RecognitionStream:
         """创建识别流（hotwords 在当前版本暂不生效）"""
@@ -158,12 +176,13 @@ class QwenASRHFEngine:
 
         # 调用 qwen-asr 进行非流式整段转录
         # qwen-asr 内部会自动将音频重采样到 16kHz（使用 librosa）
-        results = self.asr.transcribe(
-            audio=(audio_data, sr),
-            context=context or "",
-            language=language,
-            return_time_stamps=False,
-        )
+        with self.inference_lock:
+            results = self.asr.transcribe(
+                audio=(audio_data, sr),
+                context=context or "",
+                language=language,
+                return_time_stamps=False,
+            )
 
         if results:
             # results 是 List[ASRTranscription]，取第一条结果

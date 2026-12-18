@@ -34,32 +34,6 @@ def soft_limit(audio: np.ndarray, threshold: float = 0.9) -> np.ndarray:
     return result
 
 
-def apply_audio_gain(
-    audio_data: np.ndarray,
-    *,
-    normalize: bool = False,
-    normalize_target: float = 0.95,
-    gain: float = 1.0,
-) -> np.ndarray:
-    """
-    统一音频增益/归一化处理。
-
-    优先级：
-    1. normalize=True 时，按峰值归一化到 normalize_target，随后软限幅。
-    2. gain != 1.0 时，应用固定增益，随后软限幅。
-    3. 其余情况原样返回。
-    """
-    if normalize:
-        peak = np.max(np.abs(audio_data))
-        if peak > 0:
-            computed_gain = normalize_target / peak
-            return soft_limit(audio_data * computed_gain)
-        return audio_data
-    elif gain != 1.0:
-        return soft_limit(audio_data * gain)
-    return audio_data
-
-
 class LoudnessAGC:
     """
     自适应响度补偿（Automatic Gain Control）。
@@ -137,23 +111,3 @@ class LoudnessAGC:
                     self.gain_db += (desired_db - self.gain_db) * alpha
 
         return soft_limit(audio_data * (10.0 ** (self.gain_db / 20.0)))
-
-    @property
-    def gain(self) -> float:
-        """当前线性增益系数（便于日志排查）"""
-        return 10.0 ** (self.gain_db / 20.0)
-
-
-def create_agc(sample_rate: int) -> LoudnessAGC:
-    """按 config_client 中的音频配置创建 AGC 实例"""
-    from config_client import ClientConfig as Config
-
-    return LoudnessAGC(
-        target_db=getattr(Config, 'audio_agc_target_db', -20.0),
-        max_gain_db=getattr(Config, 'audio_agc_max_gain_db', 30.0),
-        min_gain_db=getattr(Config, 'audio_agc_min_gain_db', -12.0),
-        gate_db=getattr(Config, 'audio_agc_gate_db', -55.0),
-        attack=getattr(Config, 'audio_agc_attack', 0.15),
-        release=getattr(Config, 'audio_agc_release', 2.5),
-        sample_rate=sample_rate,
-    )
