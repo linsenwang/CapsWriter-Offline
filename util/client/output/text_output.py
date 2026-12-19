@@ -1,68 +1,78 @@
 # coding: utf-8
-"""macOS 输入法切换、文字校验和上屏。"""
+"""校对听写结果，通过 macOS 原生 Unicode 事件直接上屏。"""
 import asyncio
-import re
-import subprocess
-import time
 
-import pyclip
-from pynput import keyboard
+import HIServices
+import Quartz
+from Foundation import NSString
 
-from config_client import BASE_DIR, ClientConfig as Config
+from config_client import ClientConfig as Config
 from util.client import logger
 from util.llm.llm_text_cleaner import sanitize_for_typing
 from util.llm.polish import polish
 
-_TOOL = BASE_DIR / 'util' / 'tools' / 'switch_input'
-_ABC = 'com.apple.keylayout.ABC'
+# 每次提交一小段文字，给前台应用和取消命令留出处理时间。
+_CHUNK_UNITS = 16
+_CHUNK_INTERVAL = 0.006
 
 
-def _input(*args):
-    """使用本机 TIS 工具查询或选择输入法。"""
-    result = subprocess.run([str(_TOOL), *args], capture_output=True, text=True,
-                            timeout=2, check=True)
-    return result.stdout.strip().partition(' ')[0]
+def _front_pid():
+    """直接查询前台进程，避免依赖后台客户端未运行的 AppKit 事件循环。"""
+    error, process = HIServices.GetFrontProcess(None)
+    if error:
+        raise RuntimeError('无法确定前台应用')
+    error, pid = HIServices.GetProcessPID(process, None)
+    if error or pid <= 0:
+        raise RuntimeError('无法确定前台进程')
+    return pid
 
 
-def switch_input():
-    """返回是否可打字及需要恢复的输入法。"""
-    previous = None
-    try:
-        current = _input('current')
-        if current == _ABC:
-            return True, None
-        if current:
-            _input('select', _ABC)
-            previous = current
-            for _ in range(10):
-                if _input('current') == _ABC:
-                    time.sleep(0.15)
-                    return True, previous
-                time.sleep(0.03)
-    except (OSError, subprocess.SubprocessError) as exc:
-        logger.warning(f'英文输入法切换失败：{exc}')
-    return False, previous
+def _chunks(text):
+    """按 Quartz 使用的 UTF-16 长度分段，保留完整的表情和组合字符。"""
+    value = NSString.stringWithString_(text)
+    start = 0
+    while start < value.length():
+        end = min(start + _CHUNK_UNITS, value.length())
+        if end < value.length():
+            boundary = value.rangeOfComposedCharacterSequenceAtIndex_(end)
+            end = boundary.location
+            if end == start:
+                # 单个组合字符可能超过分段长度，仍需整体发送。
+                end += boundary.length
+        size = end - start
+        yield value.substringWithRange_((start, size)), size
+        start = end
 
 
-def type_text(session, text, ready):
-    """移除回车，分段检查中断。无法切换输入法时用粘贴保护英文。"""
+def _post_text(pid, text, size):
+    """只携带文本，不映射到字母键、空格键或回车键。"""
+    for pressed in (True, False):
+        event = Quartz.CGEventCreateKeyboardEvent(None, 0xFFFF, pressed)
+        Quartz.CGEventSetFlags(event, 0)
+        Quartz.CGEventKeyboardSetUnicodeString(event, size, text)
+        Quartz.CGEventPostToPid(pid, event)
+
+
+async def type_text(session, text):
+    """锁定首段的目标进程，中断或切换应用时停止投递。"""
     text = sanitize_for_typing(text)
     if not text or session.cancelled.is_set():
         return
-    controller = keyboard.Controller()
-    if not ready and re.search(r'[a-zA-Z]', text):
-        pyclip.copy(text)
-        with controller.pressed(keyboard.Key.cmd):
-            controller.tap('v')
-        return
-    for index in range(0, len(text), 16):
+    if not Quartz.CGPreflightPostEventAccess():
+        raise PermissionError('没有模拟输入权限')
+    pid = _front_pid()
+    for index, (part, size) in enumerate(_chunks(text)):
+        if index:
+            await asyncio.sleep(_CHUNK_INTERVAL)
         if session.cancelled.is_set():
             return
-        controller.type(text[index:index + 16])
+        if index and _front_pid() != pid:
+            raise InterruptedError('上屏期间已切换应用')
+        _post_text(pid, part, size)
 
 
 async def process_result(state, session, text):
-    """并行准备输入法和校对请求，仅输出当前会话的最终结果。"""
+    """校对后只输出当前会话的最终结果，不切换输入法或操作剪贴板。"""
     text = text.strip().rstrip(Config.trash_punc)
     if session.cancelled.is_set():
         return
@@ -73,8 +83,6 @@ async def process_result(state, session, text):
 
     state.send_status('PROCESSING', '✨ 润色中...')
     message = '✅ 完成'
-    previous = None
-    switch = state.loop.run_in_executor(None, switch_input)
     try:
         image = None
         if session.screenshot:
@@ -83,19 +91,13 @@ async def process_result(state, session, text):
             except Exception:
                 logger.warning('截图不可用，继续纯文字校对')
         result = await asyncio.to_thread(polish, session, text, image)
-        ready, previous = await asyncio.shield(switch)
         if not session.cancelled.is_set():
-            type_text(session, result.rstrip(Config.trash_punc), ready)
+            await type_text(session, result.rstrip(Config.trash_punc))
+    except InterruptedError:
+        message = '已切换应用，停止输入剩余文字'
     except Exception:
         logger.exception('听写上屏失败')
         message = '上屏失败，请检查辅助功能权限'
     finally:
-        if previous is None and not switch.cancelled():
-            _, previous = await switch
-        if previous:
-            try:
-                await asyncio.to_thread(_input, 'select', previous)
-            except (OSError, subprocess.SubprocessError) as exc:
-                logger.warning(f'恢复输入法失败：{exc}')
         if session is state.session and not state.recording:
             state.send_status('DONE', message)

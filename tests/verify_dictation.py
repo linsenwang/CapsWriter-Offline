@@ -4,7 +4,6 @@ import asyncio
 import base64
 from contextlib import ExitStack
 from pathlib import Path
-from threading import Barrier
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -65,7 +64,6 @@ async def check_pipeline():
     control.connection_made(transport)
     control.datagram_received(b'PING', ('127.0.0.1', 0))
     assert transport.sendto.call_args.args[0].startswith(b'PONG ')
-    barrier = Barrier(2, timeout=3)
     output = asyncio.Event()
 
     def infer(audio):
@@ -73,20 +71,14 @@ async def check_pipeline():
         assert len(audio) == 16000 * 4
         return '这个输入发很好用。'
 
-    def switch():
-        """确认校对和切换同时进行。"""
-        barrier.wait()
-        return True, '原输入法'
-
     def chat(**kwargs):
         """替代网络模型，返回易于校验的校对结果。"""
         assert kwargs['messages'][-1]['images'] == ['dGVzdA==']
-        barrier.wait()
         return iter([SimpleNamespace(message=SimpleNamespace(content='这个输入法很好用。'))])
 
-    def type_result(session, text, ready):
-        """替代实际打字。"""
-        assert ready and text == '这个输入法很好用'
+    def post(pid, text, size):
+        """在真正投递按键前拦截。"""
+        assert pid == 123 and text == '这个输入法很好用' and size == len(text)
         output.set()
 
     async with websockets.serve(ws_recv, '127.0.0.1', 0, subprotocols=protocols(False)) as server:
@@ -99,9 +91,9 @@ async def check_pipeline():
                                              return_value={'image_b64': 'dGVzdA=='}))
             model = stack.enter_context(patch('util.llm.polish._client'))
             model.return_value.chat.side_effect = chat
-            stack.enter_context(patch.object(text_output, 'switch_input', switch))
-            restore = stack.enter_context(patch.object(text_output, '_input'))
-            stack.enter_context(patch.object(text_output, 'type_text', type_result))
+            stack.enter_context(patch.object(text_output, '_front_pid', return_value=123))
+            stack.enter_context(patch.object(text_output.Quartz, 'CGPreflightPostEventAccess', return_value=True))
+            stack.enter_context(patch.object(text_output, '_post_text', post))
             workers = [asyncio.create_task(coro) for coro in
                        (udp_control.control(state, mic), send_audio(state), receive(state))]
             try:
@@ -115,9 +107,6 @@ async def check_pipeline():
                     state.audio.put_nowait((state.session, np.ones((2400, 1), dtype=np.float32) * 0.1))
                 control.datagram_received(b'STOP', None)
                 await output.wait()
-                while not restore.called:
-                    await asyncio.sleep(0.01)
-                restore.assert_called_once_with('select', '原输入法')
                 model.return_value.chat.assert_called_once()
                 control.datagram_received(b'CANCEL', None)
                 assert polish(state.session, '中止', None) == ''
@@ -125,6 +114,63 @@ async def check_pipeline():
                 for task in workers:
                     task.cancel()
                 await asyncio.gather(*workers, return_exceptions=True)
+
+
+async def check_input_method():
+    """构建真实的 macOS 文本事件，只拦截最后的投递，不操作桌面。"""
+    session = Session(None, load_role())
+    text = '在 iOS 上使用 Shadowrocket 和 Tailscale 的 Peer Relay'
+    quartz = text_output.Quartz
+    with patch.object(text_output, '_front_pid', return_value=123) as front, \
+         patch.object(quartz, 'CGPreflightPostEventAccess', return_value=True) as access, \
+         patch.object(quartz, 'CGEventPostToPid') as post:
+        for sample in (text, 'a' * 15 + '🙂和中文', 'b' * 14 + '👨‍👩‍👧‍👧', 'c' * 15 + 'e\u0301', text * 6):
+            post.reset_mock()
+            await text_output.type_text(session, sample + '\r\n末尾')
+            events = [c.args for c in post.call_args_list]
+            assert len(events) % 2 == 0
+            parts = []
+            for i, (pid, event) in enumerate(events):
+                assert pid == 123 and quartz.CGEventGetFlags(event) == 0
+                assert quartz.CGEventGetType(event) == (quartz.kCGEventKeyUp if i % 2 else quartz.kCGEventKeyDown)
+                units, part = quartz.CGEventKeyboardGetUnicodeString(event, 64, None, None)
+                assert 0 < units <= 16
+                if i % 2:
+                    assert parts[-1] == part
+                else:
+                    parts.append(part)
+            assert ''.join(parts) == sample + ' 末尾'
+            assert not any(p.startswith(('\u0301', '\u200d')) or p.endswith('\u200d') for p in parts)
+
+        # 切到另一应用时，后续文字不能发给任何一方。
+        post.reset_mock()
+        front.side_effect = [123, 456]
+        try:
+            await text_output.type_text(session, text)
+        except InterruptedError:
+            pass
+        else:
+            raise AssertionError('未拦截前台应用变化')
+        assert post.call_count == 2
+
+        # 已经开始上屏时按 Esc 或新开录音，只发完当前按键对。
+        front.side_effect = None
+        post.reset_mock()
+        post.side_effect = lambda *_: session.cancelled.set()
+        await text_output.type_text(session, text)
+        assert post.call_count == 2
+        post.reset_mock()
+        await text_output.type_text(session, text)
+        post.assert_not_called()
+
+        access.return_value = False
+        try:
+            await text_output.type_text(Session(None, None), text)
+        except PermissionError:
+            pass
+        else:
+            raise AssertionError('未检查辅助功能权限')
+        post.assert_not_called()
 
 
 async def check_fallback():
@@ -135,8 +181,7 @@ async def check_fallback():
     state = ClientState()
     state.send_status = Mock()
     state.session = session
-    with patch.object(text_output, 'switch_input', return_value=(True, None)), \
-         patch.object(text_output, 'polish', side_effect=lambda *args: session.cancelled.set()), \
+    with patch.object(text_output, 'polish', side_effect=lambda *args: session.cancelled.set()), \
          patch.object(text_output, 'type_text') as out:
         await text_output.process_result(state, session, '中断测试')
         out.assert_not_called()
@@ -146,5 +191,6 @@ if __name__ == '__main__':
     check_screenshot()
     check_segments()
     asyncio.run(asyncio.wait_for(check_pipeline(), 10))
+    asyncio.run(check_input_method())
     asyncio.run(check_fallback())
     print('听写、截图校对、上屏和中断检查通过')

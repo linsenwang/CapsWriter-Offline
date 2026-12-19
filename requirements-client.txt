@@ -2,7 +2,9 @@
 av
 numpy
 ollama
-pyclip
+pyobjc-framework-ApplicationServices
+pyobjc-framework-Cocoa
+pyobjc-framework-Quartz
 Pillow
 pynput
 sounddevice
