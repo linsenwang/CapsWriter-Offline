@@ -1,0 +1,474 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		4F39DF43731A29F936D6037B /* CapsWriterApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB8ADDB3DEC172DDD03B9882 /* CapsWriterApp.swift */; };
+		53045D7B994DB3150F564B05 /* Dictation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 746EFB268F6072A957AE1578 /* Dictation.swift */; };
+		F1105D7B994DB3150F564B05 /* MicPreference.swift in Sources */ = {isa = PBXBuildFile; fileRef = F110FB268F6072A957AE1578 /* MicPreference.swift */; };
+		5F1974EF4FCBEEBD069598FE /* CapsWriterKeyboard.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 46780E4B9B03405E01C910A7 /* CapsWriterKeyboard.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		6D5D900514AE2C1FEED37271 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8F210449E461717B3037FB47 /* Assets.xcassets */; };
+		7CC9ADC2C16402AEDF3E0E55 /* KeyboardViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A82B2CFAF944EC0F32814158 /* KeyboardViewController.swift */; };
+		8465F0FDACCD12989144A3CC /* Capture.html in Resources */ = {isa = PBXBuildFile; fileRef = 3E56B8BD2878EB82E5BDC9E5 /* Capture.html */; };
+		B03707510C2212762A515B6B /* Recorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 534204046DF7B9C3A395E4D9 /* Recorder.swift */; };
+		EF36CFEBAADEB4D070521A84 /* Dictation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 746EFB268F6072A957AE1578 /* Dictation.swift */; };
+		F110CFEBAADEB4D070521A84 /* MicPreference.swift in Sources */ = {isa = PBXBuildFile; fileRef = F110FB268F6072A957AE1578 /* MicPreference.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		96F312DD7C8DCC183C4DF999 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 0FCA0A67609A7D82A6C778A5 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F6EF10529839ACB086C388FE;
+			remoteInfo = CapsWriterKeyboard;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		2A0730F8859197CE293E0053 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				5F1974EF4FCBEEBD069598FE /* CapsWriterKeyboard.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		21331A9ED59A5B6D0D28001B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		3E56B8BD2878EB82E5BDC9E5 /* Capture.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; path = Capture.html; sourceTree = "<group>"; };
+		46780E4B9B03405E01C910A7 /* CapsWriterKeyboard.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = CapsWriterKeyboard.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		534204046DF7B9C3A395E4D9 /* Recorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recorder.swift; sourceTree = "<group>"; };
+		746EFB268F6072A957AE1578 /* Dictation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dictation.swift; sourceTree = "<group>"; };
+		F110FB268F6072A957AE1578 /* MicPreference.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MicPreference.swift; sourceTree = "<group>"; };
+		7B8C529E677757BB9C0D7CFD /* CapsWriter.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = CapsWriter.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		8F210449E461717B3037FB47 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		A82B2CFAF944EC0F32814158 /* KeyboardViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardViewController.swift; sourceTree = "<group>"; };
+		D22774DB1AFB28EC10ABB98D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		DB8ADDB3DEC172DDD03B9882 /* CapsWriterApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapsWriterApp.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		6C2B77AA5231FD510B76595E = {
+			isa = PBXGroup;
+			children = (
+				B07AA4FBE2CBED386615F093 /* App */,
+				B7579EA073384F8FBD4BF840 /* Keyboard */,
+				B0B8F9BDB4ED1DC7C8BF8832 /* Shared */,
+				B0345D80CD74C38F847F7492 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		B0345D80CD74C38F847F7492 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				7B8C529E677757BB9C0D7CFD /* CapsWriter.app */,
+				46780E4B9B03405E01C910A7 /* CapsWriterKeyboard.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		B07AA4FBE2CBED386615F093 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				8F210449E461717B3037FB47 /* Assets.xcassets */,
+				DB8ADDB3DEC172DDD03B9882 /* CapsWriterApp.swift */,
+				D22774DB1AFB28EC10ABB98D /* Info.plist */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		B0B8F9BDB4ED1DC7C8BF8832 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				746EFB268F6072A957AE1578 /* Dictation.swift */,
+				F110FB268F6072A957AE1578 /* MicPreference.swift */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		B7579EA073384F8FBD4BF840 /* Keyboard */ = {
+			isa = PBXGroup;
+			children = (
+				3E56B8BD2878EB82E5BDC9E5 /* Capture.html */,
+				21331A9ED59A5B6D0D28001B /* Info.plist */,
+				A82B2CFAF944EC0F32814158 /* KeyboardViewController.swift */,
+				534204046DF7B9C3A395E4D9 /* Recorder.swift */,
+			);
+			path = Keyboard;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		5EE75B1CA8E033ADB05D3B27 /* CapsWriter */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 75D5D2D8EB28C4DBAFAF6B17 /* Build configuration list for PBXNativeTarget "CapsWriter" */;
+			buildPhases = (
+				830231855DE08439DCEB93C8 /* Sources */,
+				53DF0B3FE9C2AC208E8E4CBE /* Resources */,
+				2A0730F8859197CE293E0053 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				B5578DA19C9881C327F1B20B /* PBXTargetDependency */,
+			);
+			name = CapsWriter;
+			packageProductDependencies = (
+			);
+			productName = CapsWriter;
+			productReference = 7B8C529E677757BB9C0D7CFD /* CapsWriter.app */;
+			productType = "com.apple.product-type.application";
+		};
+		F6EF10529839ACB086C388FE /* CapsWriterKeyboard */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6080DF670F0E20DCB18D2D38 /* Build configuration list for PBXNativeTarget "CapsWriterKeyboard" */;
+			buildPhases = (
+				7B5E6D7B97B0BA3682CC8930 /* Sources */,
+				9C6F4128190D2C0CA4B00FA1 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = CapsWriterKeyboard;
+			packageProductDependencies = (
+			);
+			productName = CapsWriterKeyboard;
+			productReference = 46780E4B9B03405E01C910A7 /* CapsWriterKeyboard.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		0FCA0A67609A7D82A6C778A5 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					5EE75B1CA8E033ADB05D3B27 = {
+						ProvisioningStyle = Automatic;
+					};
+					F6EF10529839ACB086C388FE = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = 8C459FAE4F20812A6F5C46F6 /* Build configuration list for PBXProject "CapsWriter" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				"zh-Hans",
+			);
+			mainGroup = 6C2B77AA5231FD510B76595E;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				5EE75B1CA8E033ADB05D3B27 /* CapsWriter */,
+				F6EF10529839ACB086C388FE /* CapsWriterKeyboard */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		53DF0B3FE9C2AC208E8E4CBE /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6D5D900514AE2C1FEED37271 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9C6F4128190D2C0CA4B00FA1 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				8465F0FDACCD12989144A3CC /* Capture.html in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		7B5E6D7B97B0BA3682CC8930 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				53045D7B994DB3150F564B05 /* Dictation.swift in Sources */,
+				F1105D7B994DB3150F564B05 /* MicPreference.swift in Sources */,
+				7CC9ADC2C16402AEDF3E0E55 /* KeyboardViewController.swift in Sources */,
+				B03707510C2212762A515B6B /* Recorder.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		830231855DE08439DCEB93C8 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				4F39DF43731A29F936D6037B /* CapsWriterApp.swift in Sources */,
+				EF36CFEBAADEB4D070521A84 /* Dictation.swift in Sources */,
+				F110CFEBAADEB4D070521A84 /* MicPreference.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		B5578DA19C9881C327F1B20B /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = F6EF10529839ACB086C388FE /* CapsWriterKeyboard */;
+			targetProxy = 96F312DD7C8DCC183C4DF999 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		4F62F1CCBFF1C033DBFDC4FD /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(CAPSWRITER_APP_ID)";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		624690A6A34287AF637056FD /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				INFOPLIST_FILE = Keyboard/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(CAPSWRITER_APP_ID).keyboard";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		6CD3F4A17A00D7A896D2CE72 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(CAPSWRITER_APP_ID)";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		8F5AC8AEC84B81661F6FFB61 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				INFOPLIST_FILE = Keyboard/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(CAPSWRITER_APP_ID).keyboard";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A3179906FEBD0BC1430AB1C7 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CAPSWRITER_APP_ID = com.yangqian.capswriter;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CODE_SIGN_ENTITLEMENTS = Shared/Settings.entitlements;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 10;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		CA62864B983C944FF3109838 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CAPSWRITER_APP_ID = com.yangqian.capswriter;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CODE_SIGN_ENTITLEMENTS = Shared/Settings.entitlements;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 10;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		6080DF670F0E20DCB18D2D38 /* Build configuration list for PBXNativeTarget "CapsWriterKeyboard" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				8F5AC8AEC84B81661F6FFB61 /* Debug */,
+				624690A6A34287AF637056FD /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		75D5D2D8EB28C4DBAFAF6B17 /* Build configuration list for PBXNativeTarget "CapsWriter" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6CD3F4A17A00D7A896D2CE72 /* Debug */,
+				4F62F1CCBFF1C033DBFDC4FD /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		8C459FAE4F20812A6F5C46F6 /* Build configuration list for PBXProject "CapsWriter" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A3179906FEBD0BC1430AB1C7 /* Debug */,
+				CA62864B983C944FF3109838 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 0FCA0A67609A7D82A6C778A5 /* Project object */;
+}

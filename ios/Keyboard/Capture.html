@@ -1,0 +1,142 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'">
+<script>
+"use strict";
+const send = message => window.webkit.messageHandlers.audio.postMessage(message);
+let active = null;
+
+function heartbeat(id) {
+    if (active?.id === id) active.last = performance.now();
+}
+
+function finishRecording(id, reason = "final") {
+    const s = active;
+    if (!s || s.id !== id) return;
+    if (reason === "final") s.flush(true);
+    if (s.warm && (reason === "final" || reason === "cancel")) {
+        s.id = "standby";
+        s.reset?.();
+        if (s.node) send({id: s.id, kind: "warm"});
+        return;
+    }
+    active = null;
+    clearInterval(s.timer);
+    if (s.node) {
+        s.node.onaudioprocess = null;
+        s.node.disconnect();
+    }
+    s.source?.disconnect();
+    s.stream?.getTracks().forEach(track => track.stop());
+    s.context?.close().catch(() => {});
+    try { if (s.previous) navigator.audioSession.type = s.previous; } catch {}
+    if (!["final", "cancel", "close"].includes(reason)) send({id, kind: reason});
+}
+
+async function start(id, keepOpen = false) {
+    // 预备期间只保持音频通路，点击后才允许处理、传递样本。
+    if (active?.warm && active.id === "standby") {
+        if (id === "standby") return;
+        active.id = id;
+        active.last = performance.now();
+        if (active.node) {
+            // 丢弃横跨点击时刻的回调，避免夹带点击前的音频。
+            active.skip = true;
+            send({id, kind: "started", mic: 0, engine: 0});
+        }
+        return;
+    }
+    if (active) finishRecording(active.id, "close");
+    const startTime = performance.now();
+    const s = active = {id, warm: keepOpen || id === "standby", last: performance.now()};
+    const interrupt = reason => {
+        if (active === s) finishRecording(s.id, reason);
+    };
+    // 即使键盘进程被挂起，网页也会自行释放麦克风。
+    s.timer = setInterval(() => {
+        if (performance.now() - s.last > 3500) interrupt("interrupted");
+    }, 500);
+    try {
+        if (!navigator.mediaDevices?.getUserMedia) return interrupt("unsupported");
+        try {
+            s.previous = navigator.audioSession?.type;
+            if (s.previous) navigator.audioSession.type = "play-and-record";
+        } catch {}
+        // 点按后同时启动音频引擎和麦克风，取消后迟到的授权结果也必须释放。
+        const ctx = s.context = new AudioContext({latencyHint: "interactive"});
+        const opening = navigator.mediaDevices.getUserMedia({
+            audio: {channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false}
+        }).then(stream => {
+            if (active !== s) {
+                stream.getTracks().forEach(track => track.stop());
+                return;
+            }
+            s.mic = Math.round(performance.now() - startTime);
+            s.stream = stream;
+            stream.getAudioTracks()[0].onended = () => interrupt("interrupted");
+        });
+        await Promise.all([opening, ctx.resume().then(() => { s.engine = Math.round(performance.now() - startTime); })]);
+        if (active !== s) return;
+        if (ctx.state === "suspended") await ctx.resume();
+        if (active !== s) return;
+        ctx.onstatechange = () => {
+            if (ctx.state !== "running") interrupt("interrupted");
+        };
+
+        // 按采样区间的实际重叠长度加权。保留跨回调的余数，兼容 44.1 和 48 kHz。
+        const pcm = new Float32Array(1600);
+        let used = 0, sum = 0, remaining = ctx.sampleRate, energy = 0;
+        s.reset = () => {
+            pcm.fill(0);
+            used = sum = energy = 0;
+            remaining = ctx.sampleRate;
+        };
+        s.flush = final => {
+            const bytes = new Uint8Array(pcm.buffer, 0, used * 4);
+            send({id: s.id, kind: final ? "final" : "audio", data: btoa(String.fromCharCode(...bytes)),
+                  rms: Math.sqrt(energy / Math.max(1, used))});
+            used = 0;
+            energy = 0;
+        };
+        s.source = ctx.createMediaStreamSource(s.stream);
+        s.node = ctx.createScriptProcessor(1024, 1, 1);
+        s.node.onaudioprocess = event => {
+            if (active !== s) return;
+            event.outputBuffer.getChannelData(0).fill(0);
+            if (s.id === "standby") return;
+            if (s.skip) { s.skip = false; return; }
+            for (const sample of event.inputBuffer.getChannelData(0)) {
+                let weight = 16000;
+                while (weight > 0) {
+                    const overlap = Math.min(weight, remaining);
+                    sum += sample * overlap;
+                    weight -= overlap;
+                    remaining -= overlap;
+                    if (!remaining) {
+                        const value = sum / ctx.sampleRate;
+                        pcm[used++] = value;
+                        energy += value * value;
+                        sum = 0;
+                        remaining = ctx.sampleRate;
+                        if (used === pcm.length) s.flush(false);
+                    }
+                }
+            }
+        };
+        s.source.connect(s.node);
+        s.node.connect(ctx.destination);
+        send({id: s.id, kind: s.id === "standby" ? "warm" : "started", mic: s.mic, engine: s.engine});
+    } catch (error) {
+        interrupt(error.name === "NotAllowedError" ? "denied" : "failed");
+    }
+}
+
+function closeAudio() {
+    if (active) finishRecording(active.id, "close");
+}
+window.addEventListener("visibilitychange", () => {
+    if (document.hidden && active) finishRecording(active.id, "interrupted");
+});
+window.addEventListener("pagehide", () => { if (active) finishRecording(active.id, "interrupted"); });
+send({kind: "ready"});
+</script>

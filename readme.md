@@ -1,8 +1,14 @@
 # CapsWriter 语音输入
 
-按住 Hammerspoon 的听写键说话，松开后自动校对并输入。按 Esc 或开始下一次录音可以中断上一条输出。
+Mac 和 iPhone 共用同一台语音识别服务。
+
+## iOS 语音键盘
+
+用 Xcode 打开 [CapsWriter 工程](ios/CapsWriter.xcodeproj)，安装后授权麦克风、连上 Tailscale，并为 CapsWriter 键盘开启「允许完全访问」。在输入框内切到该键盘，点「开始听写」，说完点「结束并输入」。详见[安装、权限和验证步骤](ios/README.md)。
 
 ## Mac 客户端
+
+按住 Hammerspoon 的听写键说话，松开后自动校对并输入。按 Esc 或开始下一次录音可以中断上一条输出。
 
 - 听写键由 `~/.hammerspoon/lib/shortcuts.lua` 的 `dictate` 控制。Hammerspoon 负责录音控制、聚焦窗口截图、客户端自启和远端唤醒。需要麦克风、辅助功能和屏幕录制权限。
 - 使用 Hammerspoon 指定的 Python 安装 `requirements-client.txt`。入口为 `core_client.py`，不要用 PM2 启动 Mac 客户端。
